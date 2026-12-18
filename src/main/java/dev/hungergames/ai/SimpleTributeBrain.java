@@ -1,0 +1,406 @@
+package dev.hungergames.ai;
+
+import dev.hungergames.config.GamesConfig;
+import dev.hungergames.config.WeaponConfig;
+import dev.hungergames.entity.TributeEntity;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.item.BowItem;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.phys.Vec3;
+
+import org.jetbrains.annotations.Nullable;
+
+/**
+ * Default tribute AI: rush a chest, grab useful gear, then hunt other tributes and the player.
+ *
+ * <p>The brain owns all per-tribute short-lived decisions. It only uses vanilla pathfinding
+ * and look control, so it works without custom goals. Looting, healing, melee and arrow
+ * helpers are shared with the other brains through {@link TributeActions}. To improve the AI,
+ * either edit the marked TODO sections or implement a new {@link TributeBrain} and register it
+ * in {@link TributeBrains}.</p>
+ */
+public final class SimpleTributeBrain implements TributeBrain {
+	// --- shared runtime state -------------------------------------------------------------
+	@Nullable
+	private LivingEntity target;
+	private int targetScanCooldown;
+	private int attackCooldown;
+	private int knifeCooldown;
+	private int pathRetryCooldown;
+	private int healCooldown;
+	private int duelBackOffCooldown;
+
+	// --- looting state --------------------------------------------------------------------
+	@Nullable
+	private BlockPos chestPos;
+	@Nullable
+	private BlockPos excludedChest;
+	private int lootCooldown;
+	private int lootActions;
+	private int lootPhaseTicks;
+	private int stuckTicks;
+	private double lastChestDistSqr = Double.MAX_VALUE;
+
+	@Override
+	public void onStateChanged(TributeEntity tribute, TributeState from, TributeState to) {
+		TributeBow.cancel(tribute);
+		if (from == TributeState.LOOTING || to == TributeState.DEAD) {
+			TributeChests.close(tribute);
+		}
+		if (to == TributeState.LOOTING) {
+			// TODO(alliances): pick a team or partner here and share chest targets.
+			target = null;
+			targetScanCooldown = 0;
+			attackCooldown = 0;
+			knifeCooldown = 0;
+			pathRetryCooldown = 0;
+			healCooldown = 0;
+			duelBackOffCooldown = 0;
+			chestPos = null;
+			excludedChest = null;
+			lootCooldown = 0;
+			lootActions = 0;
+			lootPhaseTicks = 0;
+			stuckTicks = 0;
+			lastChestDistSqr = Double.MAX_VALUE;
+		} else if (to == TributeState.FIGHTING) {
+			target = null;
+			targetScanCooldown = 0;
+			knifeCooldown = 0;
+			pathRetryCooldown = 0;
+			duelBackOffCooldown = 0;
+			tribute.getNavigation().stop();
+			tribute.setSprinting(false);
+			// Hold the best melee weapon while closing distance. A bow stays in the pack until needed.
+			if (!GamesConfig.isMeleeWeapon(tribute.getMainHandItem())) {
+				tribute.equipBestMeleeFromPack();
+			}
+		} else if (to == TributeState.DEAD) {
+			target = null;
+			tribute.getNavigation().stop();
+			tribute.setSprinting(false);
+		}
+	}
+
+	@Override
+	public void onAttackedBy(TributeEntity tribute, LivingEntity attacker) {
+		if (!tribute.isAlive() || !tribute.getTributeState().isActive()) {
+			return;
+		}
+		if (!TributeActions.isHostileTarget(tribute, attacker)) {
+			return;
+		}
+		// Being hit interrupts looting for an armed tribute. A weaponless tribute keeps looting
+		// for a weapon instead of punching with bare hands.
+		if (tribute.getTributeState() == TributeState.LOOTING && !TributeLootPolicy.needsLoot(tribute)) {
+			tribute.setTributeState(TributeState.FIGHTING);
+		}
+		target = attacker;
+		targetScanCooldown = GamesConfig.TARGET_SCAN_INTERVAL_TICKS;
+	}
+
+	@Override
+	public void tick(TributeEntity tribute, TributeContext context) {
+		if (tribute.level().isClientSide() || !tribute.isAlive()) {
+			return;
+		}
+		if (attackCooldown > 0) {
+			attackCooldown--;
+		}
+		if (knifeCooldown > 0) {
+			knifeCooldown--;
+		}
+		if (targetScanCooldown > 0) {
+			targetScanCooldown--;
+		}
+		if (healCooldown > 0) {
+			healCooldown--;
+		}
+		switch (tribute.getTributeState()) {
+			case LOOTING -> tickLooting(tribute, context);
+			case FIGHTING -> tickFighting(tribute);
+			default -> {
+			}
+		}
+	}
+
+	// ======================================================================================
+	// Looting
+	// ======================================================================================
+
+	private void tickLooting(TributeEntity tribute, TributeContext context) {
+		lootPhaseTicks++;
+		if (lootPhaseTicks > GamesConfig.LOOT_PHASE_TIMEOUT_TICKS) {
+			// Safety valve: never let a stuck looter delay the match forever.
+			tribute.setTributeState(TributeState.FIGHTING);
+			return;
+		}
+
+		if (chestPos != null && !TributeActions.hasUsefulLoot(tribute, chestPos)) {
+			chestPos = null;
+			TributeChests.close(tribute);
+		}
+		if (chestPos == null) {
+			chestPos = TributeActions.findNearestChestWithLoot(tribute, context, excludedChest);
+			excludedChest = null;
+			stuckTicks = 0;
+			lastChestDistSqr = Double.MAX_VALUE;
+			pathRetryCooldown = 0;
+			if (chestPos == null) {
+				// Nothing useful left anywhere: join the fight.
+				tribute.setTributeState(TributeState.FIGHTING);
+				return;
+			}
+		}
+
+		double distSqr = tribute.distanceToSqr(chestPos.getX() + 0.5, chestPos.getY() + 0.5, chestPos.getZ() + 0.5);
+		tribute.getLookControl().setLookAt(chestPos.getX() + 0.5, chestPos.getY() + 0.8, chestPos.getZ() + 0.5, 30.0F, 30.0F);
+
+		if (distSqr > GamesConfig.LOOT_REACH_SQR) {
+			tribute.setSprinting(true);
+			if (pathRetryCooldown-- <= 0) {
+				TributeRoam.moveToward(tribute, context, new Vec3(chestPos.getX() + 0.5, chestPos.getY(),
+						chestPos.getZ() + 0.5), GamesConfig.TRIBUTE_RUN_SPEED, GamesConfig.ROAM_WAYPOINT_STEP);
+				pathRetryCooldown = GamesConfig.LOOT_REPATH_INTERVAL_TICKS;
+			}
+			// If pathfinding cannot get us closer, try a different chest.
+			if (distSqr < lastChestDistSqr - 0.5D) {
+				lastChestDistSqr = distSqr;
+				stuckTicks = 0;
+			} else if (++stuckTicks > GamesConfig.LOOT_STUCK_TICKS) {
+				excludedChest = chestPos;
+				chestPos = null;
+			}
+			return;
+		}
+
+		// At the chest: stand still, face it, and take one useful stack/batch at a time.
+		tribute.getNavigation().stop();
+		tribute.setSprinting(false);
+		TributeChests.keepOpen(tribute, chestPos);
+		if (lootCooldown > 0) {
+			lootCooldown--;
+			return;
+		}
+		ItemStack taken = TributeActions.lootOneItem(tribute, chestPos);
+		if (taken != null) {
+			lootActions++;
+			lootCooldown = TributeLootPolicy.lootCooldownTicks(taken);
+			if (lootActions >= GamesConfig.MAX_LOOT_ACTIONS) {
+				tribute.setTributeState(TributeState.FIGHTING);
+			}
+		} else {
+			chestPos = null;
+			TributeChests.close(tribute);
+		}
+	}
+
+	// ======================================================================================
+	// Fighting
+	// ======================================================================================
+
+	private void tickFighting(TributeEntity tribute) {
+		// Using a healing item takes time. The tribute stands still and does not fight.
+		if (handleHealing(tribute)) {
+			return;
+		}
+		// Use carried supplies when hurt. This keeps food and potions meaningful for NPCs.
+		if (tribute.getHealth() < Math.min(GamesConfig.HEAL_THRESHOLD, tribute.getMaxHealth())
+				&& healCooldown <= 0 && TributeActions.hasHealingItem(tribute)) {
+			if (TributeHealing.start(tribute)) {
+				tribute.getNavigation().stop();
+				tribute.setSprinting(false);
+				return;
+			}
+			healCooldown = GamesConfig.HEAL_DECISION_INTERVAL_TICKS;
+		}
+
+		if (handleDuelBreak(tribute)) {
+			return;
+		}
+
+		if (targetScanCooldown <= 0 || target == null || !TributeActions.isHostileTarget(tribute, target)) {
+			targetScanCooldown = GamesConfig.TARGET_SCAN_INTERVAL_TICKS;
+			LivingEntity found = findTarget(tribute);
+			if (found != null) {
+				target = found;
+			} else if (target != null && !TributeActions.isHostileTarget(tribute, target)) {
+				target = null;
+			}
+		}
+
+		// TODO(zones): with no target, move toward the safe zone or a random event instead of idling.
+		if (target == null) {
+			tribute.getNavigation().stop();
+			tribute.setSprinting(false);
+			return;
+		}
+
+		double distSqr = tribute.distanceToSqr(target);
+		double dist = Math.sqrt(distSqr);
+		if (!TributeBow.isDrawing(tribute) && knifeCooldown <= 0
+				&& TributeActions.tryThrowKnife(tribute, target, dist)) {
+			knifeCooldown = WeaponConfig.THROWING_KNIFE_NPC_COOLDOWN_TICKS;
+			return;
+		}
+		boolean hasBow = TributeLootPolicy.hasBow(tribute) && TributeLootPolicy.countArrows(tribute) > 0;
+		boolean holdingBow = tribute.getMainHandItem().getItem() instanceof BowItem;
+		boolean hasMelee = GamesConfig.isMeleeWeapon(tribute.getMainHandItem())
+				|| tribute.findBestMeleeInPack() != null;
+
+		// Bow users shoot from range, then switch to melee when the target gets close.
+		boolean useBow = false;
+		if (hasBow) {
+			if (holdingBow) {
+				useBow = dist >= 4.5D || !hasMelee;
+			} else {
+				useBow = dist >= GamesConfig.BOW_MIN_RANGE && dist <= GamesConfig.BOW_MAX_RANGE;
+			}
+		}
+
+		if (useBow) {
+			tickBowAttack(tribute, target, dist);
+		} else {
+			tickMeleeAttack(tribute, target, dist, holdingBow);
+		}
+	}
+
+	/** Advances a timed heal while the tribute stands still. */
+	private boolean handleHealing(TributeEntity tribute) {
+		TributeHealing.Status status = TributeHealing.tick(tribute);
+		if (status == TributeHealing.Status.NONE) {
+			return false;
+		}
+		tribute.getNavigation().stop();
+		tribute.setSprinting(false);
+		if (status == TributeHealing.Status.FINISHED || status == TributeHealing.Status.CANCELED) {
+			healCooldown = GamesConfig.HEAL_COOLDOWN_TICKS;
+		}
+		return true;
+	}
+
+	/** Backs away from a duel partner during a mutual break. Healing is handled above. */
+	private boolean handleDuelBreak(TributeEntity tribute) {
+		TributeEntity partner = TributeDuels.findBreakPartner(tribute);
+		if (partner == null) {
+			return false;
+		}
+		double backOffSqr = GamesConfig.DUEL_BACK_OFF_DISTANCE * GamesConfig.DUEL_BACK_OFF_DISTANCE;
+		if (tribute.distanceToSqr(partner) < backOffSqr) {
+			if (duelBackOffCooldown-- <= 0) {
+				Vec3 spot = TrapSensor.findSafeSpotAway(tribute.level(), tribute.position(), partner.position(),
+						GamesConfig.DUEL_BACK_OFF_DISTANCE);
+				if (spot != null) {
+					tribute.getNavigation().moveTo(spot.x, spot.y, spot.z, GamesConfig.TRIBUTE_RUN_SPEED);
+					tribute.setSprinting(true);
+				}
+				duelBackOffCooldown = 8;
+			}
+		} else {
+			tribute.getNavigation().stop();
+			tribute.setSprinting(false);
+		}
+		return true;
+	}
+
+	private void tickBowAttack(TributeEntity tribute, LivingEntity target, double dist) {
+		if (!(tribute.getMainHandItem().getItem() instanceof BowItem) && !tribute.equipBowFromPack()) {
+			TributeBow.cancel(tribute);
+			return;
+		}
+		if (dist > 14.0D) {
+			tribute.setSprinting(true);
+			if (pathRetryCooldown-- <= 0) {
+				tribute.getNavigation().moveTo(target, GamesConfig.TRIBUTE_RUN_SPEED);
+				pathRetryCooldown = 8;
+			}
+		} else {
+			tribute.setSprinting(false);
+			tribute.getNavigation().stop();
+		}
+		tribute.getLookControl().setLookAt(target, 35.0F, 35.0F);
+		TributeBow.Status drawStatus = TributeBow.tick(tribute, target, dist);
+		if (drawStatus == TributeBow.Status.DRAWING || drawStatus == TributeBow.Status.FIRED) {
+			return;
+		}
+		if (attackCooldown > 0) {
+			return;
+		}
+		if (dist > GamesConfig.BOW_MAX_RANGE || !tribute.getSensing().hasLineOfSight(target)) {
+			return;
+		}
+		if (TributeBow.start(tribute, target)) {
+			attackCooldown = GamesConfig.BOW_COOLDOWN_TICKS;
+		}
+	}
+
+	private void tickMeleeAttack(TributeEntity tribute, LivingEntity target, double dist, boolean holdingBow) {
+		TributeBow.cancel(tribute);
+		if (holdingBow) {
+			tribute.equipBestMeleeFromPack();
+		}
+		double reach = GamesConfig.meleeReach(tribute.getMainHandItem());
+		tribute.getLookControl().setLookAt(target, 30.0F, 30.0F);
+		if (dist > reach * 0.75D) {
+			// TODO(smarter AI): add strafing, jump attacks, or shield use here.
+			tribute.setSprinting(true);
+			if (pathRetryCooldown-- <= 0) {
+				tribute.getNavigation().moveTo(target, GamesConfig.TRIBUTE_RUN_SPEED);
+				pathRetryCooldown = 8;
+			}
+			return;
+		}
+		tribute.getNavigation().stop();
+		tribute.setSprinting(false);
+		if (attackCooldown > 0) {
+			return;
+		}
+		attackCooldown = TributeActions.meleeAttack(tribute, target);
+	}
+
+	@Nullable
+	private LivingEntity findTarget(TributeEntity tribute) {
+		LivingEntity best = findNearestTarget(tribute, GamesConfig.TARGET_RANGE);
+		if (best != null) {
+			return best;
+		}
+		// Nothing in normal range: if the player is the last enemy left, search the whole arena.
+		if (TributeActions.isPlayerLastEnemy(tribute)) {
+			return findNearestTarget(tribute, Math.max(GamesConfig.TARGET_RANGE, GamesConfig.LAST_ENEMY_RANGE));
+		}
+		return null;
+	}
+
+	@Nullable
+	private LivingEntity findNearestTarget(TributeEntity tribute, double range) {
+		LivingEntity best = null;
+		double bestScore = Double.MAX_VALUE;
+		boolean observerAlone = TributeActions.isObserverAlone(tribute);
+		for (LivingEntity candidate : tribute.level().getEntitiesOfClass(
+				LivingEntity.class, tribute.getBoundingBox().inflate(range),
+				candidate -> TributeActions.isHostileTarget(tribute, candidate))) {
+			double distSqr = tribute.distanceToSqr(candidate);
+			// A sneaking target is much harder to notice. The roll is per scan and only affects
+			// picking a new target; an existing target or attacker is kept.
+			if (!TributeStealth.canNotice(tribute, candidate, Math.sqrt(distSqr), range, observerAlone, false)) {
+				continue;
+			}
+			double score = distSqr;
+			// Small stickiness bonus for the current target so tributes do not flip-flop every scan.
+			if (candidate == target) {
+				score *= 0.8D;
+			}
+			if (score < bestScore) {
+				bestScore = score;
+				best = candidate;
+			}
+		}
+		return best;
+	}
+
+	/** Returns true if {@code candidate} is a living enemy for {@code attacker}. */
+	public static boolean isHostileTarget(TributeEntity attacker, LivingEntity candidate) {
+		return TributeActions.isHostileTarget(attacker, candidate);
+	}
+}

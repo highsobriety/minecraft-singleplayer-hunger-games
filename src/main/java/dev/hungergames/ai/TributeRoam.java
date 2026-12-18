@@ -1,0 +1,280 @@
+package dev.hungergames.ai;
+
+import dev.hungergames.arena.ArenaCenterBuilder;
+import dev.hungergames.arena.ArenaDome;
+import dev.hungergames.arena.ArenaDomeData;
+import dev.hungergames.config.GamesConfig;
+import dev.hungergames.entity.TributeEntity;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.tags.BlockTags;
+import net.minecraft.util.Mth;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.level.block.LeavesBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.phys.Vec3;
+
+import org.jetbrains.annotations.Nullable;
+
+/**
+ * Helpers for moving tributes over the whole arena, including the natural land outside the
+ * flat center. Travel uses short pathfinding waypoints so long walks across the big arena
+ * do not depend on one huge path request.
+ */
+public final class TributeRoam {
+	/** Lake route not chosen yet. */
+	public static final int LAKE_ROUTE_UNCHOSEN = -2;
+	/** Lake route: swim straight to the central island instead of a spoke. */
+	public static final int LAKE_ROUTE_DIRECT = -1;
+
+	private TributeRoam() {
+	}
+
+	/**
+	 * Picks a random horizontal point between two radii around a center. The point is spread
+	 * evenly over the ring area, so wide outer rings are not under-sampled.
+	 *
+	 * @return {@code {x, z}} world coordinates
+	 */
+	public static double[] sampleHorizontal(RandomSource random, double centerX, double centerZ,
+			double minRadius, double maxRadius) {
+		double lo = Math.max(0.0D, minRadius);
+		double hi = Math.max(lo, maxRadius);
+		double u = random.nextDouble();
+		double radius = Math.sqrt(lo * lo + u * (hi * hi - lo * lo));
+		double angle = random.nextDouble() * Math.PI * 2.0D;
+		return new double[]{centerX + Math.cos(angle) * radius, centerZ + Math.sin(angle) * radius};
+	}
+
+	/**
+	 * Finds a safe standing height at a column: air or replaceable above solid, non-liquid,
+	 * non-tree ground. The arena dome shell sits above the natural land, so the search starts
+	 * just below the dome roof and scans down to the real ground. Returns null for water,
+	 * tree trunks, leaves or empty columns.
+	 */
+	@Nullable
+	public static Integer surfaceY(ServerLevel level, int x, int z) {
+		// Make sure the column's chunk is loaded, so the blocks are real outside the server's
+		// ticking radius (the arena can be much wider than the simulation distance).
+		level.getChunk(x >> 4, z >> 4);
+		int top = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
+		int bottom = level.getMinBuildHeight() + 1;
+		ArenaDome.Bounds bounds = ArenaDomeData.get(level).getBounds();
+		if (bounds != null && bounds.radius() > 0.0D && bounds.height() > 0.0D) {
+			double dx = x - bounds.center().getX();
+			double dz = z - bounds.center().getZ();
+			double radiusSq = bounds.radius() * bounds.radius();
+			double r2 = dx * dx + dz * dz;
+			if (r2 < radiusSq) {
+				// Stay below the glass dome roof and search around the arena floor level,
+				// because the world heightmap only sees the dome shell above the land.
+				double roofDy = bounds.height() * Math.sqrt(Math.max(0.0D, 1.0D - r2 / radiusSq));
+				int roofCap = Mth.floor(bounds.center().getY() + roofDy) - 10;
+				top = Math.min(top, roofCap);
+				bottom = Math.max(bottom, bounds.center().getY() - 48);
+			}
+		}
+		top = Math.min(top, level.getMaxBuildHeight() - 2);
+		Integer best = null;
+		for (int y = bottom + 1; y <= top; y++) {
+			BlockPos stand = new BlockPos(x, y, z);
+			BlockState above = level.getBlockState(stand);
+			if (!above.getFluidState().isEmpty()) {
+				continue;
+			}
+			if (above.getBlock() instanceof LeavesBlock || above.is(BlockTags.LOGS)) {
+				continue;
+			}
+			if (!above.isAir() && !above.canBeReplaced() && above.isSolid()) {
+				continue;
+			}
+			BlockState ground = level.getBlockState(stand.below());
+			if (!ground.getFluidState().isEmpty() || !ground.isSolid()) {
+				continue;
+			}
+			if (ground.getBlock() instanceof LeavesBlock || ground.is(BlockTags.LOGS)
+					|| ArenaDome.isDomeBlock(ground)) {
+				continue;
+			}
+			best = y;
+		}
+		return best;
+	}
+
+	/**
+	 * Picks a walkable point in the ring between {@code minRadius} and {@code maxRadius}.
+	 * Several attempts are made because water and steep tree spots are skipped.
+	 */
+	@Nullable
+	public static Vec3 pickWalkable(ServerLevel level, BlockPos center, RandomSource random,
+			double minRadius, double maxRadius) {
+		for (int attempt = 0; attempt < 16; attempt++) {
+			double[] horizontal = sampleHorizontal(random, center.getX() + 0.5D, center.getZ() + 0.5D,
+					minRadius, maxRadius);
+			int x = Mth.floor(horizontal[0]);
+			int z = Mth.floor(horizontal[1]);
+			Integer y = surfaceY(level, x, z);
+			if (y != null) {
+				return new Vec3(x + 0.5D, y, z + 0.5D);
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * Moves toward a destination with lake-arena help when the center style is a lake. In a lake
+	 * arena tributes swim to a land spoke (or straight to the island for a few of them) and then
+	 * walk along the spoke to the Cornucopia.
+	 */
+	public static void moveToward(TributeEntity tribute, @Nullable TributeContext context, Vec3 destination,
+			double speed, double maxStep) {
+		if (context != null && context.isLakeCenter() && tribute.level() instanceof ServerLevel) {
+			if (moveInLakeCenter(tribute, context, destination, speed, maxStep)) {
+				return;
+			}
+			tribute.stopLakeSwim();
+		}
+		moveToward(tribute, destination, speed, maxStep);
+	}
+
+	private static boolean moveInLakeCenter(TributeEntity tribute, TributeContext context,
+			Vec3 destination, double speed, double maxStep) {
+		double cx = context.arenaCenter().getX() + 0.5D;
+		double cz = context.arenaCenter().getZ() + 0.5D;
+		double floorY = context.arenaCenter().getY() + 1.0D;
+		double island = context.lakeIslandRadius();
+		double lake = context.lakeRadius();
+		double spokeOuter = context.lakeSpokeOuterRadius();
+		double x = tribute.getX();
+		double z = tribute.getZ();
+		double dx = x - cx;
+		double dz = z - cz;
+		double r = Math.sqrt(dx * dx + dz * dz);
+		double destDx = destination.x - cx;
+		double destDz = destination.z - cz;
+		double destR = Math.sqrt(destDx * destDx + destDz * destDz);
+		boolean onLakeLevel = Math.abs(tribute.getY() - floorY) <= 1.35D;
+		boolean onGroundLand = !tribute.isInWater() && tribute.onGround() && onLakeLevel;
+		boolean onIsland = onGroundLand && r <= island + 0.6D;
+		boolean onSpoke = onGroundLand && ArenaCenterBuilder.isOnSpokeAt(cx, cz, x, z, island, spokeOuter);
+		boolean destinationOnIsland = destR <= island + 2.5D;
+
+		if (destinationOnIsland) {
+			if (onIsland) {
+				return false;
+			}
+			if (onSpoke) {
+				if (r <= island + 1.8D) {
+					return false;
+				}
+				int spoke = ArenaCenterBuilder.nearestSpokeIndex(cx, cz, x, z);
+				double angle = ArenaCenterBuilder.spokeAngle(spoke);
+				double tr = island + 1.0D;
+				Vec3 point = new Vec3(cx + Math.cos(angle) * tr, floorY, cz + Math.sin(angle) * tr);
+				tribute.stopLakeSwim();
+				moveToward(tribute, point, speed, Math.min(6.0D, maxStep));
+				return true;
+			}
+			int route = tribute.getLakeSpokeRoute();
+			if (route == LAKE_ROUTE_DIRECT) {
+				double angle = r > 0.01D ? Math.atan2(dz, dx) : Math.atan2(destDz, destDx);
+				double tr = Math.max(0.5D, island - 1.5D);
+				Vec3 target = new Vec3(cx + Math.cos(angle) * tr, floorY + 1.0D,
+						cz + Math.sin(angle) * tr);
+				tribute.startLakeSwimTo(target, speed);
+				return true;
+			}
+			int spoke;
+			if (route >= 0 && route < GamesConfig.LAKE_SPOKE_COUNT) {
+				spoke = route;
+			} else {
+				spoke = ArenaCenterBuilder.nearestSpokeIndex(cx, cz, x, z);
+				tribute.setLakeSpokeRoute(spoke);
+			}
+			double angle = ArenaCenterBuilder.spokeAngle(spoke);
+			double tr = Math.max(island + 1.5D, spokeOuter - 1.0D);
+			Vec3 target = new Vec3(cx + Math.cos(angle) * tr, floorY + 1.0D,
+					cz + Math.sin(angle) * tr);
+			tribute.startLakeSwimTo(target, speed);
+			return true;
+		}
+
+		// Destination is outside the island: leave by a spoke, or swim straight to the shore.
+		if (onIsland) {
+			int spoke = preferredSpoke(tribute, cx, cz, x, z);
+			double angle = ArenaCenterBuilder.spokeAngle(spoke);
+			double tr = Math.max(island + 1.0D, spokeOuter - 1.0D);
+			Vec3 point = new Vec3(cx + Math.cos(angle) * tr, floorY, cz + Math.sin(angle) * tr);
+			tribute.stopLakeSwim();
+			moveToward(tribute, point, speed, Math.min(6.0D, maxStep));
+			return true;
+		}
+		if (onSpoke) {
+			if (r < spokeOuter - 1.0D) {
+				int spoke = ArenaCenterBuilder.nearestSpokeIndex(cx, cz, x, z);
+				double angle = ArenaCenterBuilder.spokeAngle(spoke);
+				double tr = Math.max(island + 1.0D, spokeOuter - 0.8D);
+				Vec3 point = new Vec3(cx + Math.cos(angle) * tr, floorY, cz + Math.sin(angle) * tr);
+				tribute.stopLakeSwim();
+				moveToward(tribute, point, speed, Math.min(6.0D, maxStep));
+				return true;
+			}
+			return false;
+		}
+		if (onGroundLand && r > lake + 0.5D) {
+			return false;
+		}
+		// In the water or on a pillar over the water: swim straight toward the destination.
+		Vec3 target = new Vec3(destination.x, floorY + 1.0D, destination.z);
+		tribute.startLakeSwimTo(target, speed);
+		return true;
+	}
+
+	private static int preferredSpoke(TributeEntity tribute, double cx, double cz, double x, double z) {
+		int route = tribute.getLakeSpokeRoute();
+		if (route >= 0 && route < GamesConfig.LAKE_SPOKE_COUNT) {
+			return route;
+		}
+		return ArenaCenterBuilder.nearestSpokeIndex(cx, cz, x, z);
+	}
+
+	/**
+	 * Moves toward a destination in short waypoint hops. When the destination is close it is
+	 * used directly, so chests and structure floors keep their exact height.
+	 */
+	public static void moveToward(TributeEntity tribute, Vec3 destination, double speed, double maxStep) {
+		double dx = destination.x - tribute.getX();
+		double dz = destination.z - tribute.getZ();
+		double horizontal = Math.sqrt(dx * dx + dz * dz);
+		if (horizontal <= maxStep || horizontal < 1.0E-4D) {
+			tribute.getNavigation().moveTo(destination.x, destination.y, destination.z, speed);
+			return;
+		}
+		if (tribute.level() instanceof ServerLevel level) {
+			// Pick a walkable land waypoint. Try the straight line first, then angled points,
+			// so a lake, tree or slope on the line does not leave the tribute with no path.
+			double baseAngle = Math.atan2(dz, dx);
+			double step = Math.min(maxStep, horizontal);
+			double[] offsets = {0.0D, 0.35D, -0.35D, 0.7D, -0.7D, 1.05D, -1.05D,
+					1.4D, -1.4D, 1.75D, -1.75D, 2.1D, -2.1D, 2.5D, -2.5D, 3.0D, -3.0D};
+			for (double offset : offsets) {
+				double angle = baseAngle + offset;
+				double px = tribute.getX() + Math.cos(angle) * step;
+				double pz = tribute.getZ() + Math.sin(angle) * step;
+				Integer surface = surfaceY(level, Mth.floor(px), Mth.floor(pz));
+				if (surface == null) {
+					continue;
+				}
+				if (tribute.getNavigation().moveTo(px, surface, pz, speed)) {
+					return;
+				}
+			}
+		}
+		double wx = tribute.getX() + dx / horizontal * maxStep;
+		double wz = tribute.getZ() + dz / horizontal * maxStep;
+		// No walkable land waypoint found: fall back to the current height instead of the
+		// destination height, so a hill or valley on the way does not make the path fail.
+		tribute.getNavigation().moveTo(wx, tribute.getY(), wz, speed);
+	}
+}

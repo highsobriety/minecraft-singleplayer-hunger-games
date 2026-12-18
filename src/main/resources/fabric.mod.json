@@ -1,0 +1,33 @@
+{
+	"schemaVersion": 1,
+	"id": "hungergames",
+	"version": "${version}",
+	"name": "Hunger Games Arena",
+	"description": "Singleplayer Hunger Games: use the Hunger Games Horn to build an arena, spawn 23 tribute NPCs, run a 10-second countdown, then watch them loot the Cornucopia and fight.",
+	"authors": [
+		"Hunger Games Arena contributors"
+	],
+	"license": "MIT",
+	"icon": "assets/hungergames/icon.png",
+	"environment": "*",
+	"entrypoints": {
+		"main": [
+			"dev.hungergames.HungerGamesMod"
+		],
+		"client": [
+			"dev.hungergames.client.HungerGamesClient"
+		]
+	},
+	"mixins": [
+		{
+			"config": "hungergames.client.mixins.json",
+			"environment": "client"
+		}
+	],
+	"depends": {
+		"fabricloader": ">=0.16.0",
+		"minecraft": "~1.21.1",
+		"java": ">=21",
+		"fabric-api": "*"
+	}
+}

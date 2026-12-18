@@ -1,0 +1,21 @@
+{
+	"type": "minecraft:crafting_shaped",
+	"category": "misc",
+	"pattern": [
+		" G ",
+		"GNG",
+		" G "
+	],
+	"key": {
+		"G": {
+			"item": "minecraft:gold_ingot"
+		},
+		"N": {
+			"item": "minecraft:nautilus_shell"
+		}
+	},
+	"result": {
+		"id": "hungergames:hunger_games_horn",
+		"count": 1
+	}
+}
