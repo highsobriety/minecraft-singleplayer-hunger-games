@@ -10,6 +10,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec3;
 
 import org.jetbrains.annotations.Nullable;
+import java.util.List;
 
 /**
  * Default tribute AI: rush a chest, grab useful gear, then hunt other tributes and the player.
@@ -30,6 +31,13 @@ public final class SimpleTributeBrain implements TributeBrain {
 	private int pathRetryCooldown;
 	private int healCooldown;
 	private int duelBackOffCooldown;
+	private int cachedRemainingCombatants = 1;
+	@Nullable
+	private LivingEntity stuckTarget;
+	private int stuckTargetAttempts;
+	@Nullable
+	private LivingEntity ignoredTarget;
+	private int ignoredTargetTicks;
 
 	// --- looting state --------------------------------------------------------------------
 	@Nullable
@@ -68,6 +76,10 @@ public final class SimpleTributeBrain implements TributeBrain {
 			chestCheckCooldown = 0;
 			stuckTicks = 0;
 			lastChestDistSqr = Double.MAX_VALUE;
+			stuckTarget = null;
+			stuckTargetAttempts = 0;
+			ignoredTarget = null;
+			ignoredTargetTicks = 0;
 		} else if (to == TributeState.FIGHTING) {
 			target = null;
 			targetScanCooldown = 0;
@@ -75,6 +87,7 @@ public final class SimpleTributeBrain implements TributeBrain {
 			pathRetryCooldown = 0;
 			duelBackOffCooldown = 0;
 			tribute.getNavigation().stop();
+			tribute.stopLakeSwim();
 			tribute.setSprinting(false);
 			// Hold the best melee weapon while closing distance. A bow stays in the pack until needed.
 			if (!GamesConfig.isMeleeWeapon(tribute.getMainHandItem())) {
@@ -121,12 +134,50 @@ public final class SimpleTributeBrain implements TributeBrain {
 		if (healCooldown > 0) {
 			healCooldown--;
 		}
+		if (ignoredTargetTicks > 0) {
+			ignoredTargetTicks--;
+			if (ignoredTargetTicks == 0) {
+				ignoredTarget = null;
+			}
+		}
+		cachedRemainingCombatants = TributeActions.countLivingCombatants(tribute, context);
+		if (tribute.consumeMovementStuck()) {
+			recoverFromMovementStuck(tribute);
+		}
 		switch (tribute.getTributeState()) {
 			case LOOTING -> tickLooting(tribute, context);
 			case FIGHTING -> tickFighting(tribute, context);
 			default -> {
 			}
 		}
+	}
+
+	/** Clears cooldowns and ignores a combat target that cannot be reached after repeated stuck moves. */
+	private void recoverFromMovementStuck(TributeEntity tribute) {
+		pathRetryCooldown = 0;
+		duelBackOffCooldown = 0;
+		if (target == null || !TributeActions.isHostileTarget(tribute, target)) {
+			stuckTarget = null;
+			stuckTargetAttempts = 0;
+			return;
+		}
+		if (target != stuckTarget) {
+			stuckTarget = target;
+			stuckTargetAttempts = 0;
+		}
+		if (++stuckTargetAttempts < GamesConfig.STUCK_TARGET_ATTEMPTS) {
+			return;
+		}
+		ignoredTarget = target;
+		ignoredTargetTicks = GamesConfig.STUCK_TARGET_IGNORE_TICKS;
+		target = null;
+		targetScanCooldown = 0;
+		stuckTarget = null;
+		stuckTargetAttempts = 0;
+	}
+
+	private boolean idleRepathDue(TributeEntity tribute, int cooldown) {
+		return cooldown > 0 && !tribute.hasActiveMovementPath() && tribute.isSprinting();
 	}
 
 	// ======================================================================================
@@ -143,7 +194,7 @@ public final class SimpleTributeBrain implements TributeBrain {
 
 		// Late game: an armed tribute stops looting and goes hunting for the next tribute.
 		if (!TributeLootPolicy.needsLoot(tribute)
-				&& TributeActions.countLivingCombatants(tribute, context) <= GamesConfig.LATE_GAME_HUNT_COMBATANTS) {
+				&& cachedRemainingCombatants <= GamesConfig.LATE_GAME_HUNT_COMBATANTS) {
 			tribute.setTributeState(TributeState.FIGHTING);
 			return;
 		}
@@ -192,11 +243,15 @@ public final class SimpleTributeBrain implements TributeBrain {
 		tribute.getLookControl().setLookAt(chestPos.getX() + 0.5, chestPos.getY() + 0.8, chestPos.getZ() + 0.5, 30.0F, 30.0F);
 
 		if (distSqr > GamesConfig.LOOT_REACH_SQR) {
-			tribute.setSprinting(true);
+			if (idleRepathDue(tribute, pathRetryCooldown)) {
+				pathRetryCooldown = 0;
+			}
 			if (pathRetryCooldown-- <= 0) {
-				TributeRoam.moveToward(tribute, context, new Vec3(chestPos.getX() + 0.5, chestPos.getY(),
-						chestPos.getZ() + 0.5), GamesConfig.TRIBUTE_RUN_SPEED, GamesConfig.ROAM_WAYPOINT_STEP);
+				boolean moved = TributeRoam.moveToward(tribute, context, new Vec3(chestPos.getX() + 0.5,
+						chestPos.getY(), chestPos.getZ() + 0.5), GamesConfig.TRIBUTE_RUN_SPEED,
+						GamesConfig.ROAM_WAYPOINT_STEP);
 				pathRetryCooldown = GamesConfig.LOOT_REPATH_INTERVAL_TICKS;
+				tribute.setSprinting(moved);
 			}
 			// If pathfinding cannot get us closer, try a different chest.
 			if (distSqr < lastChestDistSqr - 0.5D) {
@@ -211,6 +266,7 @@ public final class SimpleTributeBrain implements TributeBrain {
 
 		// At the chest: stand still, face it, and take one useful stack/batch at a time.
 		tribute.getNavigation().stop();
+		tribute.stopLakeSwim();
 		tribute.setSprinting(false);
 		TributeChests.keepOpen(tribute, chestPos);
 		if (lootCooldown > 0) {
@@ -235,7 +291,8 @@ public final class SimpleTributeBrain implements TributeBrain {
 	private LivingEntity findLootThreat(TributeEntity tribute) {
 		LivingEntity best = null;
 		double bestDistSqr = GamesConfig.LOOT_THREAT_RANGE * GamesConfig.LOOT_THREAT_RANGE;
-		boolean observerAlone = TributeActions.isObserverAlone(tribute);
+		boolean observerAlone = false;
+		boolean observerAloneComputed = false;
 		for (LivingEntity candidate : tribute.level().getEntitiesOfClass(
 				LivingEntity.class, tribute.getBoundingBox().inflate(GamesConfig.LOOT_THREAT_RANGE),
 				candidate -> TributeActions.isHostileTarget(tribute, candidate))) {
@@ -243,10 +300,15 @@ public final class SimpleTributeBrain implements TributeBrain {
 			if (distSqr >= bestDistSqr || !tribute.getSensing().hasLineOfSight(candidate)) {
 				continue;
 			}
-			if (TributeStealth.isSneaking(candidate)
-					&& !TributeStealth.canSpotSneaking(observerAlone, false, Math.sqrt(distSqr),
-							GamesConfig.LOOT_THREAT_RANGE, tribute.getRandom())) {
-				continue;
+			if (TributeStealth.isSneaking(candidate)) {
+				if (!observerAloneComputed) {
+					observerAlone = TributeActions.isObserverAlone(tribute);
+					observerAloneComputed = true;
+				}
+				if (!TributeStealth.canSpotSneaking(observerAlone, false, Math.sqrt(distSqr),
+						GamesConfig.LOOT_THREAT_RANGE, tribute.getRandom())) {
+					continue;
+				}
 			}
 			bestDistSqr = distSqr;
 			best = candidate;
@@ -259,7 +321,7 @@ public final class SimpleTributeBrain implements TributeBrain {
 	// ======================================================================================
 
 	private void tickFighting(TributeEntity tribute, TributeContext context) {
-		int remaining = TributeActions.countLivingCombatants(tribute, context);
+		int remaining = cachedRemainingCombatants;
 		boolean lateGameHunt = remaining <= GamesConfig.LATE_GAME_HUNT_COMBATANTS;
 		// Using a healing item takes time. The tribute stands still and does not fight.
 		if (handleHealing(tribute)) {
@@ -270,13 +332,14 @@ public final class SimpleTributeBrain implements TributeBrain {
 				&& healCooldown <= 0 && TributeActions.hasHealingItem(tribute)) {
 			if (TributeHealing.start(tribute)) {
 				tribute.getNavigation().stop();
+				tribute.stopLakeSwim();
 				tribute.setSprinting(false);
 				return;
 			}
 			healCooldown = GamesConfig.HEAL_DECISION_INTERVAL_TICKS;
 		}
 
-		if (handleDuelBreak(tribute, remaining)) {
+		if (handleDuelBreak(tribute, remaining, context)) {
 			return;
 		}
 
@@ -321,7 +384,7 @@ public final class SimpleTributeBrain implements TributeBrain {
 		}
 
 		if (useBow) {
-			tickBowAttack(tribute, target, dist);
+			tickBowAttack(tribute, target, dist, context);
 		} else {
 			tickMeleeAttack(tribute, target, dist, holdingBow, context);
 		}
@@ -334,6 +397,7 @@ public final class SimpleTributeBrain implements TributeBrain {
 			return false;
 		}
 		tribute.getNavigation().stop();
+		tribute.stopLakeSwim();
 		tribute.setSprinting(false);
 		if (status == TributeHealing.Status.FINISHED || status == TributeHealing.Status.CANCELED) {
 			healCooldown = GamesConfig.HEAL_COOLDOWN_TICKS;
@@ -342,7 +406,7 @@ public final class SimpleTributeBrain implements TributeBrain {
 	}
 
 	/** Backs away from a duel partner during a mutual break. Healing is handled above. */
-	private boolean handleDuelBreak(TributeEntity tribute, int remainingCombatants) {
+	private boolean handleDuelBreak(TributeEntity tribute, int remainingCombatants, TributeContext context) {
 		TributeEntity partner = TributeDuels.findBreakPartner(tribute);
 		if (remainingCombatants <= GamesConfig.LATE_GAME_NO_DUEL_BREAK_COMBATANTS) {
 			if (partner != null) {
@@ -355,36 +419,48 @@ public final class SimpleTributeBrain implements TributeBrain {
 		}
 		double backOffSqr = GamesConfig.DUEL_BACK_OFF_DISTANCE * GamesConfig.DUEL_BACK_OFF_DISTANCE;
 		if (tribute.distanceToSqr(partner) < backOffSqr) {
+			if (idleRepathDue(tribute, duelBackOffCooldown)) {
+				duelBackOffCooldown = 0;
+			}
 			if (duelBackOffCooldown-- <= 0) {
 				Vec3 spot = TrapSensor.findSafeSpotAway(tribute.level(), tribute.position(), partner.position(),
 						GamesConfig.DUEL_BACK_OFF_DISTANCE);
 				if (spot != null) {
-					tribute.getNavigation().moveTo(spot.x, spot.y, spot.z, GamesConfig.TRIBUTE_RUN_SPEED);
-					tribute.setSprinting(true);
+					boolean moved = TributeRoam.moveToward(tribute, context, spot,
+							GamesConfig.TRIBUTE_RUN_SPEED, GamesConfig.ROAM_WAYPOINT_STEP);
+					tribute.setSprinting(moved);
+				} else {
+					tribute.setSprinting(false);
 				}
 				duelBackOffCooldown = 5;
 			}
 		} else {
 			tribute.getNavigation().stop();
+			tribute.stopLakeSwim();
 			tribute.setSprinting(false);
 		}
 		return true;
 	}
 
-	private void tickBowAttack(TributeEntity tribute, LivingEntity target, double dist) {
+	private void tickBowAttack(TributeEntity tribute, LivingEntity target, double dist, TributeContext context) {
 		if (!(tribute.getMainHandItem().getItem() instanceof BowItem) && !tribute.equipBowFromPack()) {
 			TributeBow.cancel(tribute);
 			return;
 		}
 		if (dist > 14.0D) {
-			tribute.setSprinting(true);
+			if (idleRepathDue(tribute, pathRetryCooldown)) {
+				pathRetryCooldown = 0;
+			}
 			if (pathRetryCooldown-- <= 0) {
-				tribute.getNavigation().moveTo(target, GamesConfig.TRIBUTE_RUN_SPEED);
+				boolean moved = TributeRoam.moveToward(tribute, context, target.position(),
+						GamesConfig.TRIBUTE_RUN_SPEED, GamesConfig.ROAM_WAYPOINT_STEP);
+				tribute.setSprinting(moved);
 				pathRetryCooldown = 5;
 			}
 		} else {
 			tribute.setSprinting(false);
 			tribute.getNavigation().stop();
+			tribute.stopLakeSwim();
 		}
 		tribute.getLookControl().setLookAt(target, 35.0F, 35.0F);
 		TributeBow.Status drawStatus = TributeBow.tick(tribute, target, dist);
@@ -412,19 +488,19 @@ public final class SimpleTributeBrain implements TributeBrain {
 		tribute.getLookControl().setLookAt(target, 30.0F, 30.0F);
 		if (dist > reach * 0.75D) {
 			// TODO(smarter AI): add strafing, jump attacks, or shield use here.
-			tribute.setSprinting(true);
+			if (idleRepathDue(tribute, pathRetryCooldown)) {
+				pathRetryCooldown = 0;
+			}
 			if (pathRetryCooldown-- <= 0) {
-				if (dist > GamesConfig.ROAM_WAYPOINT_STEP) {
-					TributeRoam.moveToward(tribute, context, target.position(), GamesConfig.TRIBUTE_RUN_SPEED,
-							GamesConfig.ROAM_WAYPOINT_STEP);
-				} else {
-					tribute.getNavigation().moveTo(target, GamesConfig.TRIBUTE_RUN_SPEED);
-				}
+				boolean moved = TributeRoam.moveToward(tribute, context, target.position(),
+						GamesConfig.TRIBUTE_RUN_SPEED, GamesConfig.ROAM_WAYPOINT_STEP);
+				tribute.setSprinting(moved);
 				pathRetryCooldown = 5;
 			}
 			return;
 		}
 		tribute.getNavigation().stop();
+		tribute.stopLakeSwim();
 		tribute.setSprinting(false);
 		if (attackCooldown > 0) {
 			return;
@@ -438,10 +514,10 @@ public final class SimpleTributeBrain implements TributeBrain {
 		if (best != null) {
 			return best;
 		}
-		int remaining = TributeActions.countLivingCombatants(tribute, context);
+		int remaining = cachedRemainingCombatants;
 		boolean hunt = remaining <= GamesConfig.LATE_GAME_HUNT_COMBATANTS;
 		// Nothing in normal range: the last enemy or the late-game hunt searches the whole arena.
-		if (hunt || TributeActions.isPlayerLastEnemy(tribute)) {
+		if (hunt || TributeActions.isPlayerLastEnemy(tribute, context)) {
 			double range = Math.max(Math.max(GamesConfig.TARGET_RANGE, GamesConfig.LAST_ENEMY_RANGE),
 					context.roamRadius() * 2.0D + 8.0D);
 			best = findNearestTarget(tribute, range);
@@ -462,32 +538,62 @@ public final class SimpleTributeBrain implements TributeBrain {
 
 	@Nullable
 	private LivingEntity findNearestTarget(TributeEntity tribute, double range) {
-		LivingEntity best = null;
-		double bestScore = Double.MAX_VALUE;
-		boolean observerAlone = TributeActions.isObserverAlone(tribute);
-		for (LivingEntity candidate : tribute.level().getEntitiesOfClass(
+		boolean observerAlone = false;
+		boolean observerAloneComputed = false;
+		List<LivingEntity> candidates = tribute.level().getEntitiesOfClass(
 				LivingEntity.class, tribute.getBoundingBox().inflate(range),
-				candidate -> TributeActions.isHostileTarget(tribute, candidate))) {
-			double distSqr = tribute.distanceToSqr(candidate);
-			// A sneaking target is much harder to notice. The roll is per scan and only affects
-			// picking a new target; an existing target or attacker is kept. Only sneaking targets
-			// need the square root and notice roll.
-			if (TributeStealth.isSneaking(candidate)
-					&& !TributeStealth.canSpotSneaking(observerAlone, false, Math.sqrt(distSqr), range,
+				candidate -> TributeActions.isHostileTarget(tribute, candidate));
+		LivingEntity ignoredFirst = null;
+		LivingEntity ignoredSecond = null;
+		// Pick the nearest visible enemy. At most three line-of-sight checks are done per scan.
+		for (int attempt = 0; attempt < 3; attempt++) {
+			LivingEntity best = null;
+			double bestScore = Double.MAX_VALUE;
+			for (LivingEntity candidate : candidates) {
+				if (candidate == ignoredFirst || candidate == ignoredSecond) {
+					continue;
+				}
+				double distSqr = tribute.distanceToSqr(candidate);
+				if (candidate == ignoredTarget && ignoredTargetTicks > 0
+						&& distSqr > GamesConfig.NEAR_ENEMY_RANGE * GamesConfig.NEAR_ENEMY_RANGE) {
+					continue;
+				}
+				// A sneaking target is much harder to notice. The roll is per scan and only affects
+				// picking a new target; an existing target or attacker is kept. Only sneaking targets
+				// need the square root and notice roll.
+				if (TributeStealth.isSneaking(candidate)) {
+					if (!observerAloneComputed) {
+						observerAlone = TributeActions.isObserverAlone(tribute);
+						observerAloneComputed = true;
+					}
+					if (!TributeStealth.canSpotSneaking(observerAlone, false, Math.sqrt(distSqr), range,
 							tribute.getRandom())) {
-				continue;
+						continue;
+					}
+				}
+				double score = distSqr;
+				// Small stickiness bonus for the current target so tributes do not flip-flop every scan.
+				if (candidate == target) {
+					score *= 0.8D;
+				}
+				if (score < bestScore) {
+					bestScore = score;
+					best = candidate;
+				}
 			}
-			double score = distSqr;
-			// Small stickiness bonus for the current target so tributes do not flip-flop every scan.
-			if (candidate == target) {
-				score *= 0.8D;
+			if (best == null) {
+				return null;
 			}
-			if (score < bestScore) {
-				bestScore = score;
-				best = candidate;
+			if (best == target || tribute.getSensing().hasLineOfSight(best)) {
+				return best;
+			}
+			if (ignoredFirst == null) {
+				ignoredFirst = best;
+			} else {
+				ignoredSecond = best;
 			}
 		}
-		return best;
+		return null;
 	}
 
 	/** Returns true if {@code candidate} is a living enemy for {@code attacker}. */

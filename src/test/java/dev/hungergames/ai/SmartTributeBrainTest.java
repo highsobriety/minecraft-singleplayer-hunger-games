@@ -296,6 +296,17 @@ class SmartTributeBrainTest {
 		assertEquals(1.0D, GamesConfig.PATROL_SPEED, 1.0E-9D, "patrols use the slow walk pace");
 		assertTrue(GamesConfig.PATROL_MAX_REMAINING_TRIBUTES <= 8,
 				"patrol walking only happens when few tributes are around");
+		assertTrue(GamesConfig.MOVE_STUCK_TICKS >= 5 && GamesConfig.MOVE_STUCK_TICKS <= 20,
+				"the movement watchdog must react in about half a second");
+		assertTrue(GamesConfig.MOVE_PROGRESS_SQR > 0.0D, "real movement needs a positive progress threshold");
+		assertTrue(GamesConfig.ROAM_MAX_PATH_ATTEMPTS >= 1 && GamesConfig.ROAM_MAX_PATH_ATTEMPTS <= 3,
+				"one roam move must not start many path requests");
+		assertTrue(GamesConfig.ROAM_MAX_HEIGHT_STEP > 0.0D, "waypoints must limit height jumps");
+		assertTrue(GamesConfig.STUCK_TARGET_ATTEMPTS >= 2 && GamesConfig.STUCK_TARGET_IGNORE_TICKS > 0,
+				"unreachable targets are ignored only after repeated stuck moves");
+		assertEquals(0, TributeRoam.waypointOffsetIndex(0, 0), "normal moves try the straight waypoint first");
+		assertEquals(1, TributeRoam.waypointOffsetIndex(0, 1), "a stuck retry starts with another angle");
+		assertEquals(0, TributeRoam.waypointOffsetIndex(16, 1), "a stuck retry tries the straight line last");
 	}
 
 	@Test

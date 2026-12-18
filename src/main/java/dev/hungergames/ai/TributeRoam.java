@@ -140,15 +140,15 @@ public final class TributeRoam {
 	 * arena tributes swim to a land spoke (or straight to the island for a few of them) and then
 	 * walk along the spoke to the Cornucopia.
 	 */
-	public static void moveToward(TributeEntity tribute, @Nullable TributeContext context, Vec3 destination,
+	public static boolean moveToward(TributeEntity tribute, @Nullable TributeContext context, Vec3 destination,
 			double speed, double maxStep) {
 		if (context != null && context.isLakeCenter() && tribute.level() instanceof ServerLevel) {
 			if (moveInLakeCenter(tribute, context, destination, speed, maxStep)) {
-				return;
+				return true;
 			}
 			tribute.stopLakeSwim();
 		}
-		moveToward(tribute, destination, speed, maxStep);
+		return moveToward(tribute, destination, speed, maxStep);
 	}
 
 	private static boolean moveInLakeCenter(TributeEntity tribute, TributeContext context,
@@ -186,8 +186,7 @@ public final class TributeRoam {
 				double tr = island + 1.0D;
 				Vec3 point = new Vec3(cx + Math.cos(angle) * tr, floorY, cz + Math.sin(angle) * tr);
 				tribute.stopLakeSwim();
-				moveToward(tribute, point, speed, Math.min(6.0D, maxStep));
-				return true;
+				return moveToward(tribute, point, speed, Math.min(6.0D, maxStep));
 			}
 			int route = tribute.getLakeSpokeRoute();
 			if (route == LAKE_ROUTE_DIRECT) {
@@ -220,8 +219,7 @@ public final class TributeRoam {
 			double tr = Math.max(island + 1.0D, spokeOuter - 1.0D);
 			Vec3 point = new Vec3(cx + Math.cos(angle) * tr, floorY, cz + Math.sin(angle) * tr);
 			tribute.stopLakeSwim();
-			moveToward(tribute, point, speed, Math.min(6.0D, maxStep));
-			return true;
+			return moveToward(tribute, point, speed, Math.min(6.0D, maxStep));
 		}
 		if (onSpoke) {
 			if (r < spokeOuter - 1.0D) {
@@ -230,8 +228,7 @@ public final class TributeRoam {
 				double tr = Math.max(island + 1.0D, spokeOuter - 0.8D);
 				Vec3 point = new Vec3(cx + Math.cos(angle) * tr, floorY, cz + Math.sin(angle) * tr);
 				tribute.stopLakeSwim();
-				moveToward(tribute, point, speed, Math.min(6.0D, maxStep));
-				return true;
+				return moveToward(tribute, point, speed, Math.min(6.0D, maxStep));
 			}
 			return false;
 		}
@@ -252,42 +249,84 @@ public final class TributeRoam {
 		return ArenaCenterBuilder.nearestSpokeIndex(cx, cz, x, z);
 	}
 
+	/** Rotation of the waypoint fan used after repeated stuck recoveries. */
+	static int waypointOffsetIndex(int iteration, int recoveryCount) {
+		int count = WAYPOINT_OFFSETS.length;
+		if (recoveryCount <= 0) {
+			return iteration;
+		}
+		if (iteration == count - 1) {
+			return 0;
+		}
+		int start = 1 + Math.floorMod(recoveryCount - 1, count - 1);
+		return 1 + Math.floorMod(start - 1 + iteration, count - 1);
+	}
+
 	/**
 	 * Moves toward a destination in short waypoint hops. When the destination is close it is
-	 * used directly, so chests and structure floors keep their exact height.
+	 * used directly, so chests and structure floors keep their exact height. When the direct
+	 * path fails, a walkable point closer to the destination is tried instead, so a target
+	 * on a pillar, in water or behind an obstacle does not leave the tribute sprinting in place.
+	 *
+	 * @return true when a path or lake swim was started
 	 */
-	public static void moveToward(TributeEntity tribute, Vec3 destination, double speed, double maxStep) {
+	public static boolean moveToward(TributeEntity tribute, Vec3 destination, double speed, double maxStep) {
+		// A land move replaces any old lake swim so the move control cannot override the path.
+		tribute.stopLakeSwim();
 		double dx = destination.x - tribute.getX();
 		double dz = destination.z - tribute.getZ();
 		double horizontal = Math.sqrt(dx * dx + dz * dz);
-		if (horizontal <= maxStep || horizontal < 1.0E-4D) {
-			tribute.getNavigation().moveTo(destination.x, destination.y, destination.z, speed);
-			return;
+		if (horizontal < 1.0E-4D) {
+			boolean ok = tribute.getNavigation().moveTo(destination.x, destination.y, destination.z, speed);
+			if (!ok) {
+				tribute.notePathFailure();
+			}
+			return ok;
+		}
+		if (horizontal <= maxStep && tribute.getNavigation().moveTo(destination.x, destination.y, destination.z, speed)) {
+			return true;
+		}
+		double originX = tribute.getX();
+		double originZ = tribute.getZ();
+		double step = Math.min(maxStep, horizontal);
+		if (horizontal <= maxStep) {
+			step = Math.max(1.0D, Math.min(horizontal, horizontal * 0.7D));
 		}
 		if (tribute.level() instanceof ServerLevel level) {
 			// Pick a walkable land waypoint. Try the straight line first, then angled points,
 			// so a lake, tree or slope on the line does not leave the tribute with no path.
+			// After a stuck recovery the fan starts at another angle to avoid the same obstacle.
 			double baseAngle = Math.atan2(dz, dx);
-			double step = Math.min(maxStep, horizontal);
-			double originX = tribute.getX();
-			double originZ = tribute.getZ();
-			for (double offset : WAYPOINT_OFFSETS) {
+			double originY = tribute.getY();
+			int recovery = tribute.getMovementRecoveryCount();
+			int attempts = 0;
+			for (int i = 0; i < WAYPOINT_OFFSETS.length; i++) {
+				double offset = WAYPOINT_OFFSETS[waypointOffsetIndex(i, recovery)];
 				double angle = baseAngle + offset;
 				double px = originX + Math.cos(angle) * step;
 				double pz = originZ + Math.sin(angle) * step;
 				Integer surface = surfaceY(level, Mth.floor(px), Mth.floor(pz));
-				if (surface == null) {
+				if (surface == null || Math.abs(surface - originY) > GamesConfig.ROAM_MAX_HEIGHT_STEP) {
 					continue;
 				}
+				attempts++;
 				if (tribute.getNavigation().moveTo(px, surface, pz, speed)) {
-					return;
+					return true;
+				}
+				if (attempts >= GamesConfig.ROAM_MAX_PATH_ATTEMPTS) {
+					break;
 				}
 			}
 		}
-		double wx = tribute.getX() + dx / horizontal * maxStep;
-		double wz = tribute.getZ() + dz / horizontal * maxStep;
-		// No walkable land waypoint found: fall back to the current height instead of the
-		// destination height, so a hill or valley on the way does not make the path fail.
-		tribute.getNavigation().moveTo(wx, tribute.getY(), wz, speed);
+		// No walkable land waypoint found: move part of the way at the current height instead
+		// of the destination height, so a hill or unreachable target block does not fail the path.
+		double fallbackStep = Math.max(1.0D, Math.min(horizontal, step * 0.5D));
+		double wx = originX + dx / horizontal * fallbackStep;
+		double wz = originZ + dz / horizontal * fallbackStep;
+		boolean ok = tribute.getNavigation().moveTo(wx, tribute.getY(), wz, speed);
+		if (!ok) {
+			tribute.notePathFailure();
+		}
+		return ok;
 	}
 }

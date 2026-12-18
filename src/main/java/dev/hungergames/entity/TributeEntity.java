@@ -88,6 +88,16 @@ public class TributeEntity extends PathfinderMob {
 	/** Shared match snapshot from the last server tick, used for fast late-game counts. */
 	@Nullable
 	private TributeContext currentContext;
+	// Movement watchdog: catches failed paths and tributes that look like they sprint in place.
+	private double lastWatchdogX;
+	private double lastWatchdogZ;
+	private boolean watchdogStarted;
+	private int moveStuckTicks;
+	private int moveRecoveryCount;
+	private int cleanMoveTicks;
+	private int lastPathFailureTick = -GamesConfig.MOVE_STUCK_TICKS;
+	private boolean movementStuckFlag;
+	private boolean sprintBlocked;
 
 	public TributeEntity(EntityType<? extends TributeEntity> entityType, Level level) {
 		super(entityType, level);
@@ -193,6 +203,7 @@ public class TributeEntity extends PathfinderMob {
 	}
 
 	private void applyStateSettings(TributeState state) {
+		resetMovementWatchdog();
 		switch (state) {
 			case SPAWNED, COUNTDOWN -> {
 				setNoAi(true);
@@ -207,6 +218,8 @@ public class TributeEntity extends PathfinderMob {
 				setNoAi(false);
 				setNoGravity(false);
 				setSprinting(false);
+				getNavigation().stop();
+				stopLakeSwim();
 			}
 			case DEAD -> {
 				setNoAi(true);
@@ -286,6 +299,112 @@ public class TributeEntity extends PathfinderMob {
 	/** Set by the brain when a killing rush starts or ends. */
 	public void setBloodthirsty(boolean bloodthirsty) {
 		this.bloodthirsty = bloodthirsty;
+	}
+
+	/**
+	 * Blocks sprinting while the watchdog has marked the tribute as stuck. The sprint flag
+	 * comes back on its own as soon as the tribute really moves again.
+	 */
+	@Override
+	public void setSprinting(boolean sprinting) {
+		if (sprinting && sprintBlocked && !level().isClientSide()) {
+			super.setSprinting(false);
+			return;
+		}
+		super.setSprinting(sprinting);
+	}
+
+	/** True while a real land path or lake swim is still moving the tribute. */
+	public boolean hasActiveMovementPath() {
+		return lakeSwimActive || !getNavigation().isDone();
+	}
+
+	/** True while the lake swim assist is steering the tribute. */
+	public boolean isLakeSwimming() {
+		return lakeSwimActive;
+	}
+
+	/** Consumes the one-tick stuck flag set by the movement watchdog. */
+	public boolean consumeMovementStuck() {
+		boolean stuck = movementStuckFlag;
+		movementStuckFlag = false;
+		return stuck;
+	}
+
+	/** How many stuck recoveries happened since the tribute last moved cleanly for a while. */
+	public int getMovementRecoveryCount() {
+		return moveRecoveryCount;
+	}
+
+	/** Records a path request that could not start, so brains retry with another waypoint. */
+	public void notePathFailure() {
+		if (level().isClientSide()) {
+			return;
+		}
+		moveRecoveryCount++;
+		if (tickCount - lastPathFailureTick >= GamesConfig.MOVE_STUCK_TICKS) {
+			lastPathFailureTick = tickCount;
+			movementStuckFlag = true;
+			sprintBlocked = true;
+			super.setSprinting(false);
+		}
+	}
+
+	private void resetMovementWatchdog() {
+		this.watchdogStarted = false;
+		this.moveStuckTicks = 0;
+		this.moveRecoveryCount = 0;
+		this.cleanMoveTicks = 0;
+		this.movementStuckFlag = false;
+		this.sprintBlocked = false;
+	}
+
+	/**
+	 * Tracks real horizontal progress while a tribute tries to move. If no progress happens
+	 * for MOVE_STUCK_TICKS, clears the broken path and stops sprint particles until the
+	 * tribute really moves again.
+	 */
+	private void updateMovementWatchdog() {
+		if (!watchdogStarted) {
+			lastWatchdogX = getX();
+			lastWatchdogZ = getZ();
+			watchdogStarted = true;
+			return;
+		}
+		double dx = getX() - lastWatchdogX;
+		double dz = getZ() - lastWatchdogZ;
+		double movedSqr = dx * dx + dz * dz;
+		lastWatchdogX = getX();
+		lastWatchdogZ = getZ();
+		boolean tryingToMove = !getNavigation().isDone() || isSprinting() || lakeSwimActive;
+		if (movedSqr >= GamesConfig.MOVE_PROGRESS_SQR) {
+			moveStuckTicks = 0;
+			sprintBlocked = false;
+			if (++cleanMoveTicks >= 20) {
+				moveRecoveryCount = 0;
+				cleanMoveTicks = 0;
+			}
+			return;
+		}
+		cleanMoveTicks = 0;
+		if (!tryingToMove) {
+			moveStuckTicks = 0;
+			return;
+		}
+		if (++moveStuckTicks < GamesConfig.MOVE_STUCK_TICKS) {
+			return;
+		}
+		moveStuckTicks = 0;
+		moveRecoveryCount++;
+		movementStuckFlag = true;
+		sprintBlocked = true;
+		super.setSprinting(false);
+		if (!getNavigation().isDone()) {
+			getNavigation().stop();
+		}
+		if (lakeSwimActive) {
+			stopLakeSwim();
+		}
 	}
 
 	/** Swims straight to a target using the move control, ignoring normal land paths. */
@@ -421,12 +540,15 @@ public class TributeEntity extends PathfinderMob {
 			if (!getNavigation().isDone()) {
 				getNavigation().stop();
 			}
+			stopLakeSwim();
 			setSprinting(false);
+			resetMovementWatchdog();
 			TributeChests.close(this);
 			TributeBow.cancel(this);
 			return;
 		}
 		brain.tick(this, context);
+		updateMovementWatchdog();
 	}
 
 	@Override

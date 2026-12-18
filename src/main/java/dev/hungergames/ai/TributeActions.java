@@ -492,6 +492,21 @@ public final class TributeActions {
 		return Math.max(1, countAllActiveTributes(tribute));
 	}
 
+	/** Counts active, living NPC tributes from the shared roster, with a world fallback. */
+	public static int countAllActiveTributes(TributeEntity tribute, @Nullable TributeContext context) {
+		if (context != null && !context.activeCombatants().isEmpty()) {
+			int count = 0;
+			for (LivingEntity other : context.activeCombatants()) {
+				if (other instanceof TributeEntity otherTribute && otherTribute.isAlive()
+						&& otherTribute.getTributeState().isActive()) {
+					count++;
+				}
+			}
+			return Math.max(1, count);
+		}
+		return countAllActiveTributes(tribute);
+	}
+
 	/** True when no other active tribute is near, so this tribute is alone and less alert. */
 	public static boolean isObserverAlone(TributeEntity tribute) {
 		return countOtherActiveTributes(tribute, GamesConfig.SNEAK_LONE_RANGE) == 0;
@@ -507,6 +522,20 @@ public final class TributeActions {
 		return tribute.level().getEntitiesOfClass(TributeEntity.class,
 				tribute.getBoundingBox().inflate(range),
 				other -> other != tribute && other.isAlive() && other.getTributeState().isActive()).isEmpty();
+	}
+
+	/** Fast roster check for the last enemy rule, with a world fallback. */
+	public static boolean isPlayerLastEnemy(TributeEntity tribute, @Nullable TributeContext context) {
+		if (context != null && !context.activeCombatants().isEmpty()) {
+			for (LivingEntity other : context.activeCombatants()) {
+				if (other != tribute && other instanceof TributeEntity otherTribute && otherTribute.isAlive()
+						&& otherTribute.getTributeState().isActive()) {
+					return false;
+				}
+			}
+			return true;
+		}
+		return isPlayerLastEnemy(tribute);
 	}
 
 	/**

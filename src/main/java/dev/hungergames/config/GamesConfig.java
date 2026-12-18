@@ -265,6 +265,18 @@ public final class GamesConfig {
 	public static final int RETREAT_MAX_TICKS = 30;
 	/** Ticks a tribute spends moving to safe ground after spotting a trap. */
 	public static final int TRAP_SIDESTEP_TICKS = 10;
+	/** Ticks without real horizontal progress before the movement watchdog clears the stuck path and sprint. */
+	public static final int MOVE_STUCK_TICKS = 10;
+	/** Minimum horizontal movement squared per tick (blocks^2) that counts as real progress. */
+	public static final double MOVE_PROGRESS_SQR = 0.0025D;
+	/** Largest height change (blocks) allowed for a roam waypoint from the tribute's current height. */
+	public static final double ROAM_MAX_HEIGHT_STEP = 3.0D;
+	/** Maximum path requests made in one roam move when straight waypoints are blocked. */
+	public static final int ROAM_MAX_PATH_ATTEMPTS = 3;
+	/** Repeated stuck movement attempts against a combat target before that target is ignored for a while. */
+	public static final int STUCK_TARGET_ATTEMPTS = 3;
+	/** Ticks an unreachable target is ignored after repeated path failures. */
+	public static final int STUCK_TARGET_IGNORE_TICKS = 40;
 	/** Visible enemy distance at which an armed looting tribute stops looting to fight. */
 	public static final double LOOT_THREAT_RANGE = 6.0;
 	/** Enemies this close are always engaged, even outside a claimed area or after a lost chase. */
