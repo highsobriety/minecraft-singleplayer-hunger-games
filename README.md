@@ -9,7 +9,7 @@ A singleplayer Hunger Games mod for Minecraft Java Edition **1.21.1** on **Fabri
 - **Full 3D arena** built around your feet, with selected size, biome theme, starting platforms, a chest ring, a Cornucopia, and a glass dome around the whole play area.
 - **Six random center styles:** classic Cornucopia, **lake arena with 12 walkable spokes**, sculpture garden, stone circle, hedge maze, and bonfire camp. The style blends with the biome.
 - **Play or Spectator mode:** fight as a tribute or watch as a game maker.
-- **Up to 23 named tribute NPCs** with unique names, name tag colors, and 23 skins.
+- **Up to 23 named tribute NPCs** with unique names, name tag colors, and 23 skins. The skins share one outfit style: a dark brown hooded jacket with black harness straps and zipper, dark cargo pants and brown tanker boots. Some tributes have different shirt colors, and skin tones and hair styles vary between the tributes, with different hair styles for girls and boys.
 - **Smart tribute AI:** looting, weapon search, melee, bows with timed draws, throwing knives, personalities, alliances, rarer duel breaks, bloodthirsty killing rushes, healing with supplies, stealth and sneaking, fleeing and chasing, territory claims, patrols, outskirts trips, rare bloodbath hiding, lake spoke routing, and endgame hunting.
 - **Custom weapons and items:** Throwing Knife, Machete, Spear, Scythe, Bandage, and the Hunger Games Horn.
 - **Weapon animations:** throw motion for throwing knives, spear thrust, scythe sweep, normal swings for machetes and vanilla weapons, and a bow aim pose. Players see first-person and third-person motion; NPCs play the same motions in third person.
@@ -27,7 +27,7 @@ A singleplayer Hunger Games mod for Minecraft Java Edition **1.21.1** on **Fabri
 | Java | **Java 21** | Required by Minecraft 1.21.1 and Fabric. Prism Launcher usually selects or downloads it for you. |
 | Fabric Loader | **0.16.0 or newer** | Built and tested with **0.20.1**; latest 0.16+ loader is fine. |
 | Fabric API | **`0.116.19+1.21.1`** | Required dependency. Use the build for Minecraft 1.21.1. |
-| Minecraft Singleplayer Hunger Games | **1.4.3** | File: **`hungergames-1.4.3.jar`**. Download it from the [Releases tab](https://github.com/highsobriety/minecraft-singleplayer-hunger-games/releases/latest). |
+| Minecraft Singleplayer Hunger Games | **1.4.4** | File: **`hungergames-1.4.4.jar`**. Download it from the [Releases tab](https://github.com/highsobriety/minecraft-singleplayer-hunger-games/releases/latest). |
 | Launcher | **[Prism Launcher](https://prismlauncher.org/) recommended** | Free and open source. Handles Minecraft, Fabric, Java, and mods in one place. |
 | Operating system | Windows, macOS or Linux | Any system that runs Minecraft Java 1.21.1. |
 
@@ -38,7 +38,7 @@ For modders: the project uses Mojang official mappings, Fabric Loom `1.14.10` (`
 1. Download and install **Prism Launcher** from <https://prismlauncher.org/>. Open it and sign in with your Microsoft account.
 2. Click **Add Instance**. Name it `Hunger Games`. Select Minecraft version **1.21.1**. In the Mod Loader section choose **Fabric**, with loader **0.20.1** (or any 0.16.0+ loader). Click **OK**.
 3. Right-click the new instance and choose **Edit**, then open the **Mods** tab. Click **Download mods**, search for **Fabric API**, pick version **`0.116.19+1.21.1`**, and click **Review and Download**.
-4. Download **`hungergames-1.4.3.jar`** from the [Releases tab](https://github.com/highsobriety/minecraft-singleplayer-hunger-games/releases/latest). In the Prism Mods tab click **Add file** (or **Add jar**) and select the downloaded mod JAR.
+4. Download **`hungergames-1.4.4.jar`** from the [Releases tab](https://github.com/highsobriety/minecraft-singleplayer-hunger-games/releases/latest). In the Prism Mods tab click **Add file** (or **Add jar**) and select the downloaded mod JAR.
 5. Check that both **Fabric API** and **Hunger Games** are enabled in the Mods list. In **Settings → Java**, make sure Java 21 is selected; Prism Launcher can download Java 21 for you if needed.
 6. Close the edit window and click **Launch**. Create or open a singleplayer world, get the Hunger Games Horn, and right-click to start.
 7. With 4 GB or more memory free, give the instance a little extra RAM in Prism's Java settings. Large arenas generate many chunks and can pause for a while on the first build.
@@ -48,7 +48,7 @@ For modders: the project uses Mojang official mappings, Fabric Loom `1.14.10` (`
 1. Install **Java 21**.
 2. Install **Minecraft Java Edition 1.21.1** with the official launcher and run it once so the game files exist.
 3. Install **Fabric Loader** for 1.21.1 from the Fabric installer at <https://fabricmc.net/use/installer/>.
-4. Download **Fabric API `0.116.19+1.21.1`** from Modrinth or CurseForge, and download **`hungergames-1.4.3.jar`** from the [Releases tab](https://github.com/highsobriety/minecraft-singleplayer-hunger-games/releases/latest).
+4. Download **Fabric API `0.116.19+1.21.1`** from Modrinth or CurseForge, and download **`hungergames-1.4.4.jar`** from the [Releases tab](https://github.com/highsobriety/minecraft-singleplayer-hunger-games/releases/latest).
 5. Put both JAR files in your Minecraft `mods` folder:
    - Windows: `%appdata%\.minecraft\mods`
    - macOS: `~/Library/Application Support/minecraft/mods`
@@ -70,14 +70,14 @@ The unit tests in `src/test/java` check the smart brain rules for bow back-away,
 On Windows use `gradlew.bat build`. The mod JAR is written to:
 
 ```
-build/libs/hungergames-1.4.3.jar
+build/libs/hungergames-1.4.4.jar
 ```
 
-`hungergames-1.4.3-sources.jar` is written next to it. `./gradlew runClient` starts a development client with the mod and Fabric API loaded. You need JDK 21 for the build.
+`hungergames-1.4.4-sources.jar` is written next to it. `./gradlew runClient` starts a development client with the mod and Fabric API loaded. You need JDK 21 for the build.
 
 ## Troubleshooting
 
-- **The game crashes on launch or the mod is missing:** check that Minecraft is **1.21.1**, Java is **21**, Fabric Loader is **0.16.0+**, and **Fabric API `0.116.19+1.21.1`** is in the same `mods` folder as `hungergames-1.4.3.jar`.
+- **The game crashes on launch or the mod is missing:** check that Minecraft is **1.21.1**, Java is **21**, Fabric Loader is **0.16.0+**, and **Fabric API `0.116.19+1.21.1`** is in the same `mods` folder as `hungergames-1.4.4.jar`.
 - **The game is slow or freezes after pressing Start Games:** arena building runs on the server thread. A Large arena can take a while on the first build in a new area. Wait for the countdown to appear; later builds in the same area are faster.
 - **I cannot break the dome after a match:** in survival, use a diamond or netherite pickaxe, or switch to creative mode. During a match, only creative players can break the dome.
 - **A match got stuck:** run `/hungergames stop`.
@@ -298,6 +298,8 @@ After lowering the duel-break chance and adding bloodthirst, `./gradlew test bui
 
 After changing the throwing knife throw to an overhand motion, `./gradlew test build` passed all 62 unit tests and built `hungergames-1.4.3.jar`. The new hand motion was not viewed in a Minecraft client because this environment is headless; only the build and client code compilation were checked.
 
+After unifying the tribute outfits and adding varied skin tones and hair styles, `./gradlew test build` passed all 62 unit tests and built `hungergames-1.4.4.jar`. I looked at flat 2D preview sheets of the 23 generated skins (front and back) to check the outfit colors, shirt colors, skin tones and hair. The skins were not viewed on the 3D tribute model in a Minecraft client because this environment is headless.
+
 **Not checked in a real Minecraft client:** this environment is headless, so I could not look at the game window or run a real singleplayer client. The setup menu layout, buttons, mouse clicks, text fit, visual look of the arena, Cornucopia, dome, wildlife, tribute skins, the new weapon textures and models, the thrown knife rendering, the throwing knife hand animation, held items, bow aim animation, chest lid animation, title layout, sounds, normal mouse/keyboard controls in survival, the spectator camera view, the spectator Mode row in the setup menu, the hollow Cornucopia entrance and interior, the inner chests, the TNT/lava/water trap visuals, the red endgame flares, the look of the lake and its 12 spokes, the platforms on pillars over the water, the flower beds, pedestals and white sculpture, the huge doubled dome, the tree belt and scattered outskirts trees, the new stone circle, hedge maze and bonfire camp looks, campfire smoke and lights, and the tributes' actual walking routes over hills, water and trees are therefore **unverified**. The protocol test and save/restart test confirmed the packets, save data and game logic, not the client rendering or the integrated-server menu click path.
 
 ## Known limits
@@ -402,7 +404,7 @@ The code is split so features can be added without rewriting the match controlle
 - `dev.hungergames.game.TributeFeedback` – hook listener for the death cannon sound and tribute chat reactions.
 - `dev.hungergames.game.VictoryCelebration` – the victory jingle and fireworks show above the winner; starts 35 ticks (1.75 s) after the win so the last death cannon finishes first.
 - `dev.hungergames.net` – `StartGamesC2SPayload` (client → server options packet), `ThrowKnifeAnimS2CPayload` (server → client player throw animation packet), `MeleeAnimS2CPayload` (server → client player spear/scythe attack animation packet) and `ModNetworking` (registration and server handler).
-- `src/main/resources/assets/hungergames/textures/entity/tribute/tribute_01.png` … `tribute_23.png` – tribute skins (64×64). Replace a file to change a tribute's look; names and colors are in `GamesConfig`.
+- `src/main/resources/assets/hungergames/textures/entity/tribute/tribute_01.png` … `tribute_23.png` – tribute skins (64×64) with a unified jacket, dark cargo pants and tanker boots; shirt colors, skin tones and hair styles vary. Replace a file to change a tribute's look; names and colors are in `GamesConfig`.
 
 ### Example: register an alliance rule
 
