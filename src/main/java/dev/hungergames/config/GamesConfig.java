@@ -354,28 +354,46 @@ public final class GamesConfig {
 	/** When no other tribute is active, a tribute hunts the player up to this range (blocks). */
 	public static final double LAST_ENEMY_RANGE = 160.0;
 
-	// Late-game pressure: as fewer living combatants remain, tributes hunt each other across
-	// the arena, start fights faster, stop teaming up and stop running away.
+	// Late-game pressure: as fewer living combatants remain, tributes are nudged toward
+	// hunting and finishing fights. Every change stays a chance; there are no hard switches.
 	/** Late-game pressure begins at or below this many living combatants (NPC tributes plus a living player). */
 	public static final int LATE_GAME_START_COMBATANTS = 10;
-	/** At or below this many living combatants, tributes hunt the next rival across the whole arena. */
-	public static final int LATE_GAME_HUNT_COMBATANTS = 8;
-	/** At or below this many living combatants, no new alliances form and existing ones end. */
-	public static final int LATE_GAME_NO_TEAM_COMBATANTS = 6;
-	/** At or below this many living combatants, tributes stop choosing to flee. */
-	public static final int LATE_GAME_NO_FLEE_COMBATANTS = 4;
-	/** At or below this many living combatants, mutual duel breaks stop. */
-	public static final int LATE_GAME_NO_DUEL_BREAK_COMBATANTS = 4;
-	/** Target scan delay in ticks while hunting the next rival in the late game. */
+	/** Ticks between hunt-mood rolls in the late game (3 seconds). */
+	public static final int LATE_GAME_HUNT_DECISION_INTERVAL_TICKS = 60;
+	/** Lowest chance to enter a hunt mood just after pressure starts. */
+	public static final double LATE_GAME_HUNT_BASE_CHANCE = 0.18D;
+	/** Highest hunt-mood chance at full late-game pressure (still not certain). */
+	public static final double LATE_GAME_HUNT_MAX_CHANCE = 0.90D;
+	/** Hunt-mood chance multiplier for bold tributes. */
+	public static final double LATE_GAME_HUNT_BOLD_FACTOR = 1.20D;
+	/** Hunt-mood chance multiplier for defensive tributes. */
+	public static final double LATE_GAME_HUNT_DEFENSIVE_FACTOR = 0.75D;
+	/** Shortest hunt mood, in ticks. */
+	public static final int LATE_GAME_HUNT_MIN_TICKS = 80;
+	/** Longest hunt mood, in ticks. */
+	public static final int LATE_GAME_HUNT_MAX_TICKS = 190;
+	/** Chance that a hunt mood drops its area, outskirt patrol or trip and roams the arena. */
+	public static final double LATE_GAME_HUNT_ABANDON_CHANCE = 0.70D;
+	/** Shortest target scan delay in ticks during a hunt mood. */
 	public static final int LATE_GAME_TARGET_SCAN_INTERVAL_TICKS = 2;
+	/** Longest target scan delay in ticks during a hunt mood. */
+	public static final int LATE_GAME_TARGET_SCAN_MAX_INTERVAL_TICKS = 3;
+	/** Lowest share of normal fleeing chance left at full late-game pressure. */
+	public static final double LATE_GAME_FLEE_FLOOR = 0.20D;
+	/** Lowest share of normal alliance chance left at full late-game pressure. */
+	public static final double LATE_GAME_ALLIANCE_FLOOR = 0.02D;
+	/** Chance per second at full pressure that an existing alliance breaks apart. */
+	public static final double LATE_GAME_ALLIANCE_BETRAYAL_MAX_CHANCE = 0.55D;
+	/** Lowest share of normal territory chance left at full late-game pressure. */
+	public static final double LATE_GAME_TERRITORY_FLOOR = 0.20D;
 	/** Extra bloodthirst chance at full late-game pressure (added to BLOODTHIRSTY_CHANCE). */
 	public static final double LATE_GAME_BLOODTHIRSTY_BONUS = 0.25D;
-	/** Duel break chance multiplier left at full late-game pressure (reduced, then zero at 4 or fewer). */
-	public static final double LATE_GAME_DUEL_BREAK_FACTOR = 0.2D;
+	/** Duel break chance multiplier left at full late-game pressure (rare, not zero). */
+	public static final double LATE_GAME_DUEL_BREAK_FACTOR = 0.20D;
 	/** Extra chance to chase a fleeing target at full late-game pressure. */
 	public static final double LATE_GAME_CHASE_BONUS = 0.35D;
 	/** Chase give-up chance multiplier left at full late-game pressure. */
-	public static final double LATE_GAME_CHASE_GIVE_UP_FACTOR = 0.2D;
+	public static final double LATE_GAME_CHASE_GIVE_UP_FACTOR = 0.20D;
 
 	// Endgame locator flares.
 	/** Flares start when at most this many NPC tributes remain. */

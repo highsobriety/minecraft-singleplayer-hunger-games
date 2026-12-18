@@ -157,6 +157,13 @@ public final class SmartTributeBrain implements TributeBrain {
 	private int bloodthirstyCooldown;
 	private int bloodthirstyDecisionCooldown;
 
+	// --- late-game hunt mood ----------------------------------------------------------------
+	/** Ticks left in the current short hunt mood; 0 when the tribute acts normally. */
+	private int huntMoodTicks;
+	private int huntMoodCooldown;
+	/** True when the current hunt mood makes the tribute leave its area or outskirt patrol. */
+	private boolean huntAbandonsArea;
+
 	// --- chasing state --------------------------------------------------------------------
 	@Nullable
 	private LivingEntity chaseTarget;
@@ -295,24 +302,65 @@ public final class SmartTributeBrain implements TributeBrain {
 		return Mth.clamp(pressure, 0.0D, 1.0D);
 	}
 
-	/** Chance to start fleeing. It drops with fewer combatants and is zero at 4 or fewer. */
+	/** Chance to start fleeing. It drops with fewer combatants but keeps a small floor. */
 	public static double fleeChance(int remainingCombatants) {
-		if (remainingCombatants <= GamesConfig.LATE_GAME_NO_FLEE_COMBATANTS) {
-			return 0.0D;
-		}
-		double scale = Math.min(1.0D, remainingCombatants / (double) GamesConfig.LATE_GAME_START_COMBATANTS);
-		return GamesConfig.FLEE_CHANCE * Math.max(0.1D, scale);
+		double pressure = lateGamePressure(remainingCombatants);
+		double factor = 1.0D - pressure * (1.0D - GamesConfig.LATE_GAME_FLEE_FLOOR);
+		return GamesConfig.FLEE_CHANCE * Mth.clamp(factor, GamesConfig.LATE_GAME_FLEE_FLOOR, 1.0D);
 	}
 
-	/** Chance to start an alliance. It drops with fewer combatants and is zero at 6 or fewer. */
+	/**
+	 * Chance to start an alliance. It drops sharply with fewer combatants, but never becomes
+	 * impossible; a rare late truce can still form.
+	 */
 	public static double allianceChance(int remainingCombatants) {
-		if (remainingCombatants <= GamesConfig.LATE_GAME_NO_TEAM_COMBATANTS) {
+		double pressure = lateGamePressure(remainingCombatants);
+		if (pressure <= 0.0D) {
+			return GamesConfig.ALLIANCE_CHANCE;
+		}
+		double span = Math.max(1.0D, GamesConfig.LATE_GAME_START_COMBATANTS - 2.0D);
+		double t = Mth.clamp((remainingCombatants - 2.0D) / span, 0.0D, 1.0D);
+		double scale = GamesConfig.LATE_GAME_ALLIANCE_FLOOR
+				+ (1.0D - GamesConfig.LATE_GAME_ALLIANCE_FLOOR) * t * t;
+		return GamesConfig.ALLIANCE_CHANCE * scale;
+	}
+
+	/** Chance per alliance check that an existing late-game alliance breaks apart. */
+	public static double allianceBetrayalChance(int remainingCombatants) {
+		return Mth.clamp(lateGamePressure(remainingCombatants)
+				* GamesConfig.LATE_GAME_ALLIANCE_BETRAYAL_MAX_CHANCE, 0.0D, 1.0D);
+	}
+
+	/**
+	 * Chance to roll a short hunt mood while late-game pressure is on. The chance rises as
+	 * fewer combatants remain, varies by personality, and stays below 1 so no tribute hunts
+	 * all the time.
+	 */
+	public static double lateGameHuntChance(int remainingCombatants, @Nullable TributePersonality personality) {
+		double pressure = lateGamePressure(remainingCombatants);
+		if (pressure <= 0.0D) {
 			return 0.0D;
 		}
-		double span = Math.max(1.0D,
-				GamesConfig.LATE_GAME_START_COMBATANTS - GamesConfig.LATE_GAME_NO_TEAM_COMBATANTS);
-		double scale = (remainingCombatants - GamesConfig.LATE_GAME_NO_TEAM_COMBATANTS) / span;
-		return GamesConfig.ALLIANCE_CHANCE * Mth.clamp(scale, 0.0D, 1.0D);
+		double chance = GamesConfig.LATE_GAME_HUNT_BASE_CHANCE
+				+ pressure * (GamesConfig.LATE_GAME_HUNT_MAX_CHANCE - GamesConfig.LATE_GAME_HUNT_BASE_CHANCE);
+		if (personality == TributePersonality.BOLD) {
+			chance *= GamesConfig.LATE_GAME_HUNT_BOLD_FACTOR;
+		} else if (personality == TributePersonality.DEFENSIVE) {
+			chance *= GamesConfig.LATE_GAME_HUNT_DEFENSIVE_FACTOR;
+		}
+		return Mth.clamp(chance, 0.0D, 0.96D);
+	}
+
+	public static double lateGameHuntChance(int remainingCombatants) {
+		return lateGameHuntChance(remainingCombatants, null);
+	}
+
+	/** Chance to claim a territory; reduced in the late game but still possible. */
+	public static double territoryChance(int remainingCombatants) {
+		double pressure = lateGamePressure(remainingCombatants);
+		double factor = 1.0D - pressure * (1.0D - GamesConfig.LATE_GAME_TERRITORY_FLOOR);
+		return GamesConfig.TERRITORY_CHANCE
+				* Mth.clamp(factor, GamesConfig.LATE_GAME_TERRITORY_FLOOR, 1.0D);
 	}
 
 	/** Chance to chase a fleeing target. It rises with late-game pressure. */
@@ -435,6 +483,11 @@ public final class SmartTributeBrain implements TributeBrain {
 	@Override
 	public void onStateChanged(TributeEntity tribute, TributeState from, TributeState to) {
 		TributeBow.cancel(tribute);
+		if (from == TributeState.COUNTDOWN || to == TributeState.DEAD) {
+			huntMoodTicks = 0;
+			huntMoodCooldown = 0;
+			huntAbandonsArea = false;
+		}
 		if (from == TributeState.LOOTING || to == TributeState.DEAD) {
 			TributeChests.close(tribute);
 		}
@@ -621,6 +674,7 @@ public final class SmartTributeBrain implements TributeBrain {
 		}
 		lastEnemyComputed = false;
 		cachedRemainingCombatants = TributeActions.countLivingCombatants(tribute, context);
+		updateHuntMood(tribute);
 		if (lootSearchCooldown > 0) {
 			lootSearchCooldown--;
 		}
@@ -802,26 +856,94 @@ public final class SmartTributeBrain implements TributeBrain {
 	}
 
 	// ======================================================================================
+	// Late-game hunt mood
+	// ======================================================================================
+
+	/**
+	 * Rolls short hunt moods in the late game. A mood makes the tribute more alert and may send
+	 * it roaming the arena, but it always ends and is rolled again, so tributes still show
+	 * their personality and normal habits between hunts.
+	 */
+	private void updateHuntMood(TributeEntity tribute) {
+		if (huntMoodTicks > 0) {
+			huntMoodTicks--;
+		}
+		if (huntMoodTicks > 0) {
+			return;
+		}
+		if (huntMoodCooldown > 0) {
+			huntMoodCooldown--;
+			return;
+		}
+		double chance = lateGameHuntChance(cachedRemainingCombatants, personality(tribute));
+		if (chance <= 0.0D) {
+			huntAbandonsArea = false;
+			return;
+		}
+		huntMoodCooldown = GamesConfig.LATE_GAME_HUNT_DECISION_INTERVAL_TICKS;
+		if (tribute.getRandom().nextDouble() >= chance) {
+			huntAbandonsArea = false;
+			return;
+		}
+		huntAbandonsArea = tribute.getRandom().nextDouble() < GamesConfig.LATE_GAME_HUNT_ABANDON_CHANCE;
+		int min = Math.min(GamesConfig.LATE_GAME_HUNT_MIN_TICKS, GamesConfig.LATE_GAME_HUNT_MAX_TICKS);
+		int max = Math.max(GamesConfig.LATE_GAME_HUNT_MIN_TICKS, GamesConfig.LATE_GAME_HUNT_MAX_TICKS);
+		huntMoodTicks = Mth.nextInt(tribute.getRandom(), min, max);
+		huntMoodCooldown = 0;
+		if (huntAbandonsArea) {
+			// Not every mood leaves a claim or outskirt trip; only this share of hunts roam.
+			if (outskirtMode) {
+				stopOutskirtPatrol();
+			}
+			if (vacating) {
+				vacating = false;
+				vacateTicks = 0;
+			}
+			if (TributeTerritories.isHolding(tribute)) {
+				TributeTerritories.remove(tribute);
+			}
+		}
+	}
+
+	private boolean isHunting() {
+		return huntMoodTicks > 0;
+	}
+
+	private boolean isHuntingArena() {
+		return huntMoodTicks > 0 && huntAbandonsArea;
+	}
+
+	// ======================================================================================
 	// Alliances
 	// ======================================================================================
 
 	private void updateAlliance(TributeEntity tribute, TributeContext context) {
 		int remaining = cachedRemainingCombatants;
-		if (remaining <= GamesConfig.LATE_GAME_NO_TEAM_COMBATANTS) {
-			// No teaming in the late game: end any current team so tributes turn on each other.
-			if (allyId != null || TributeAlliances.hasAlly(tribute)) {
-				TributeAlliances.remove(tribute);
-				allyId = null;
-				allianceScanCooldown = GamesConfig.ALLIANCE_SCAN_INTERVAL_TICKS;
-				TributeChatter.allianceEnd(tribute);
-			}
-			return;
-		}
 		if (allyId != null) {
 			if (!TributeAlliances.isAllied(tribute, allyId)) {
 				allyId = null;
 				allianceScanCooldown = GamesConfig.ALLIANCE_SCAN_INTERVAL_TICKS;
 				TributeChatter.allianceEnd(tribute);
+			} else if (allianceScanCooldown <= 0) {
+				allianceScanCooldown = GamesConfig.ALLIANCE_SCAN_INTERVAL_TICKS;
+				double betrayal = allianceBetrayalChance(remaining);
+				if (betrayal > 0.0D && tribute.getRandom().nextDouble() < betrayal) {
+					// Late-game pressure strains the team; some pairs split, others stay together.
+					TributeAlliances.remove(tribute);
+					allyId = null;
+					TributeChatter.allianceEnd(tribute);
+				}
+			}
+			return;
+		}
+		if (TributeAlliances.hasAlly(tribute)) {
+			if (allianceScanCooldown <= 0) {
+				allianceScanCooldown = GamesConfig.ALLIANCE_SCAN_INTERVAL_TICKS;
+				double betrayal = allianceBetrayalChance(remaining);
+				if (betrayal > 0.0D && tribute.getRandom().nextDouble() < betrayal) {
+					TributeAlliances.remove(tribute);
+					TributeChatter.allianceEnd(tribute);
+				}
 			}
 			return;
 		}
@@ -903,9 +1025,8 @@ public final class SmartTributeBrain implements TributeBrain {
 			return;
 		}
 
-		// Late game: an armed tribute stops looting and goes hunting for the next tribute.
-		if (!TributeLootPolicy.needsLoot(tribute)
-				&& cachedRemainingCombatants <= GamesConfig.LATE_GAME_HUNT_COMBATANTS) {
+		// Late game: in a hunt mood, an armed tribute stops looting and goes looking for a rival.
+		if (!TributeLootPolicy.needsLoot(tribute) && isHunting()) {
 			lootInterrupted = false;
 			tribute.setTributeState(TributeState.FIGHTING);
 			return;
@@ -1072,8 +1193,7 @@ public final class SmartTributeBrain implements TributeBrain {
 		if (lootSearchCooldown > 0) {
 			return false;
 		}
-		if (!TributeLootPolicy.needsLoot(tribute)
-				&& cachedRemainingCombatants <= GamesConfig.LATE_GAME_HUNT_COMBATANTS) {
+		if (!TributeLootPolicy.needsLoot(tribute) && isHunting()) {
 			return false;
 		}
 		if (!TributeLootPolicy.needsLoot(tribute)) {
@@ -1174,36 +1294,27 @@ public final class SmartTributeBrain implements TributeBrain {
 			return;
 		}
 		int remaining = cachedRemainingCombatants;
-		boolean lateGameHunt = remaining <= GamesConfig.LATE_GAME_HUNT_COMBATANTS;
+		boolean lateGameAlert = isHunting();
+		boolean lateGameHunt = isHuntingArena();
 		// A mutual duel break takes priority: back off, heal, and wait for the break to end.
-		if (handleDuelBreak(tribute, remaining, context)) {
+		if (handleDuelBreak(tribute, context)) {
 			return;
 		}
 		// Being badly hurt or outnumbered can make the tribute run away for a while.
 		if (handleFleeing(tribute, context, remaining)) {
 			return;
 		}
-		if (lateGameHunt) {
-			// Late game: stop hiding in the outskirts or running out of the center; go hunt.
-			if (outskirtMode) {
-				stopOutskirtPatrol();
-			}
-			if (vacating) {
-				vacating = false;
-				vacateTicks = 0;
-			}
-		}
 		// Some tributes choose to put distance between themselves and the Cornucopia first.
 		if (!bloodthirsty && !outskirtMode && !lateGameHunt && handleCenterVacate(tribute, context)) {
 			return;
 		}
 		// Now and then a tribute or a team decides to take over an area, possibly the Cornucopia.
-		if (!bloodthirsty && !retreating && !outskirtMode && !lateGameHunt) {
+		if (!bloodthirsty && !retreating && !outskirtMode && !lateGameAlert) {
 			maybeStartTerritory(tribute, context);
 		}
 		TributeTerritories.Territory territory = TributeTerritories.get(tribute);
 		if (lateGameHunt && territory != null) {
-			// Drop territory guarding so the tribute goes looking for the next rival.
+			// A roaming hunt drops a remaining claim; a cautious mood keeps guarding it.
 			TributeTerritories.remove(tribute);
 			territory = null;
 		}
@@ -1215,7 +1326,10 @@ public final class SmartTributeBrain implements TributeBrain {
 		}
 		boolean targetInvalid = target != null && !TributeActions.isHostileTarget(tribute, target);
 		if (chaseTarget == null && (targetScanCooldown <= 0 || targetInvalid)) {
-			targetScanCooldown = lateGameHunt ? GamesConfig.LATE_GAME_TARGET_SCAN_INTERVAL_TICKS
+			targetScanCooldown = lateGameAlert
+					? Mth.nextInt(tribute.getRandom(), GamesConfig.LATE_GAME_TARGET_SCAN_INTERVAL_TICKS,
+							Math.max(GamesConfig.LATE_GAME_TARGET_SCAN_INTERVAL_TICKS,
+									GamesConfig.LATE_GAME_TARGET_SCAN_MAX_INTERVAL_TICKS))
 					: GamesConfig.TARGET_SCAN_INTERVAL_TICKS;
 			LivingEntity found = findTarget(tribute, context);
 			if (found != null) {
@@ -1363,18 +1477,11 @@ public final class SmartTributeBrain implements TributeBrain {
 	 *
 	 * @return true while a duel break is active, so normal combat pauses this tick
 	 */
-	private boolean handleDuelBreak(TributeEntity tribute, int remainingCombatants, TributeContext context) {
+	private boolean handleDuelBreak(TributeEntity tribute, TributeContext context) {
 		if (bloodthirsty) {
 			return false;
 		}
 		TributeEntity partner = TributeDuels.findBreakPartner(tribute);
-		if (remainingCombatants <= GamesConfig.LATE_GAME_NO_DUEL_BREAK_COMBATANTS) {
-			// Late game: no backing off from a duel; finish the fight.
-			if (partner != null) {
-				TributeDuels.remove(tribute);
-			}
-			return false;
-		}
 		if (partner == null) {
 			return false;
 		}
@@ -1423,8 +1530,7 @@ public final class SmartTributeBrain implements TributeBrain {
 	 * @return true while fleeing, so normal combat pauses this tick
 	 */
 	private boolean handleFleeing(TributeEntity tribute, TributeContext context, int remainingCombatants) {
-		if (bloodthirsty || remainingCombatants <= GamesConfig.LATE_GAME_NO_FLEE_COMBATANTS) {
-			// Late game: stand and fight instead of running away.
+		if (bloodthirsty) {
 			if (fleeing) {
 				stopFleeing(tribute);
 			} else if (TributeFlees.isFleeing(tribute)) {
@@ -1721,15 +1827,14 @@ public final class SmartTributeBrain implements TributeBrain {
 	 */
 	private void maybeStartTerritory(TributeEntity tribute, TributeContext context) {
 		if (TributeTerritories.isHolding(tribute) || territoryDecisionCooldown > 0 || patrolTicks > 0
-				|| outskirtMode
-				|| cachedRemainingCombatants <= GamesConfig.LATE_GAME_START_COMBATANTS) {
+				|| outskirtMode) {
 			return;
 		}
 		if (TributeLootPolicy.needsLoot(tribute)) {
 			return;
 		}
 		territoryDecisionCooldown = GamesConfig.TERRITORY_DECISION_INTERVAL_TICKS;
-		if (tribute.getRandom().nextDouble() >= GamesConfig.TERRITORY_CHANCE) {
+		if (tribute.getRandom().nextDouble() >= territoryChance(cachedRemainingCombatants)) {
 			return;
 		}
 		boolean cornucopia = tribute.getRandom().nextDouble() < GamesConfig.TERRITORY_CORNUCOPIA_CHANCE;
@@ -2568,64 +2673,37 @@ public final class SmartTributeBrain implements TributeBrain {
 		LivingEntity allyTarget = findAllyTarget(tribute);
 		boolean defensive = !bloodthirsty && personality(tribute) == TributePersonality.DEFENSIVE;
 		double defensiveRangeSqr = GamesConfig.DEFENSIVE_TARGET_RANGE * GamesConfig.DEFENSIVE_TARGET_RANGE;
-		int remaining = cachedRemainingCombatants;
-		// Late game: fewer tributes left means they focus on finding and hunting the next rival.
-		boolean hunt = remaining <= GamesConfig.LATE_GAME_HUNT_COMBATANTS;
+		// Late game: only a roaming hunt mood searches the whole arena. Other times the tribute
+		// keeps its normal habits and personality, so tributes do not all snap into hunters.
+		boolean hunt = isHuntingArena();
 		double normalRange = hunt ? lastEnemyRange(context) : GamesConfig.TARGET_RANGE;
 		if (!hunt && outskirtMode) {
 			// A tribute running to or hiding in the outskirts does not stop for enemies far
 			// away: it keeps running until its anchor, then patrols until someone comes close.
-			// With few tributes left it searches normally again, so the match still finishes.
-			boolean fewLeft = remaining <= GamesConfig.PATROL_MAX_REMAINING_TRIBUTES;
-			if (!fewLeft) {
-				if (!outskirtAtAnchor) {
-					return null;
-				}
-				normalRange = Math.min(normalRange, GamesConfig.OUTSKIRT_ENGAGE_RANGE);
+			// A roaming hunt mood drops the outskirt trip; a cautious mood keeps it.
+			if (!outskirtAtAnchor) {
+				return null;
 			}
+			normalRange = Math.min(normalRange, GamesConfig.OUTSKIRT_ENGAGE_RANGE);
 		}
+		boolean respectTerritory = !hunt;
+		// Stealth stays active even in a hunt mood: sneaking still works on distant hunters.
 		LivingEntity best = findBestTarget(tribute, normalRange, defensive, defensiveRangeSqr, allyTarget,
-				!hunt, !hunt, context);
+				respectTerritory, true, context);
 		if (best != null) {
 			return best;
 		}
-		// No usable enemy in normal range. Only when no other tribute is active, search the whole
-		// arena so the last enemy (usually the player) can be hunted down. Late game always
-		// searches the whole arena for the next tribute.
+		// No usable enemy in normal range. With no other tribute left, search the whole arena
+		// so the last enemy (usually the player) can be hunted down. A roaming hunt also does this.
 		boolean fullArena = hunt || playerIsLastEnemy(tribute, context);
 		if (fullArena) {
 			LivingEntity far = findBestTarget(tribute, Math.max(GamesConfig.TARGET_RANGE, lastEnemyRange(context)),
-					false, defensiveRangeSqr, allyTarget, false, !hunt, context);
+					false, defensiveRangeSqr, allyTarget, respectTerritory, true, context);
 			if (far != null) {
 				return far;
 			}
 		}
-		if (hunt) {
-			// Last resort: scan the shared living roster for any rival that was out of range.
-			return findRosterTarget(tribute, context);
-		}
 		return null;
-	}
-
-	/** Late-game hunt fallback: picks the nearest hostile from the shared living combatant list. */
-	@Nullable
-	private LivingEntity findRosterTarget(TributeEntity tribute, TributeContext context) {
-		LivingEntity best = null;
-		double bestDistSqr = Double.MAX_VALUE;
-		for (LivingEntity candidate : context.activeCombatants()) {
-			if (candidate == tribute || !candidate.isAlive() || !candidate.level().equals(tribute.level())) {
-				continue;
-			}
-			if (!TributeActions.isHostileTarget(tribute, candidate)) {
-				continue;
-			}
-			double distSqr = tribute.distanceToSqr(candidate);
-			if (distSqr < bestDistSqr) {
-				bestDistSqr = distSqr;
-				best = candidate;
-			}
-		}
-		return best;
 	}
 
 	private double lastEnemyRange(TributeContext context) {

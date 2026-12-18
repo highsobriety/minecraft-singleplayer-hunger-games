@@ -4,6 +4,7 @@ import dev.hungergames.config.GamesConfig;
 import dev.hungergames.config.WeaponConfig;
 import dev.hungergames.entity.TributeEntity;
 import net.minecraft.core.BlockPos;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.BowItem;
 import net.minecraft.world.item.ItemStack;
@@ -32,6 +33,8 @@ public final class SimpleTributeBrain implements TributeBrain {
 	private int healCooldown;
 	private int duelBackOffCooldown;
 	private int cachedRemainingCombatants = 1;
+	private int huntMoodTicks;
+	private int huntMoodCooldown;
 	@Nullable
 	private LivingEntity stuckTarget;
 	private int stuckTargetAttempts;
@@ -55,6 +58,10 @@ public final class SimpleTributeBrain implements TributeBrain {
 	@Override
 	public void onStateChanged(TributeEntity tribute, TributeState from, TributeState to) {
 		TributeBow.cancel(tribute);
+		if (from == TributeState.COUNTDOWN || to == TributeState.DEAD) {
+			huntMoodTicks = 0;
+			huntMoodCooldown = 0;
+		}
 		if (from == TributeState.LOOTING || to == TributeState.DEAD) {
 			TributeChests.close(tribute);
 		}
@@ -141,6 +148,7 @@ public final class SimpleTributeBrain implements TributeBrain {
 			}
 		}
 		cachedRemainingCombatants = TributeActions.countLivingCombatants(tribute, context);
+		updateHuntMood(tribute);
 		if (tribute.consumeMovementStuck()) {
 			recoverFromMovementStuck(tribute);
 		}
@@ -180,6 +188,36 @@ public final class SimpleTributeBrain implements TributeBrain {
 		return cooldown > 0 && !tribute.hasActiveMovementPath() && tribute.isSprinting();
 	}
 
+	/** Rolls short late-game hunt moods, using the same chances as the smart brain. */
+	private void updateHuntMood(TributeEntity tribute) {
+		if (huntMoodTicks > 0) {
+			huntMoodTicks--;
+		}
+		if (huntMoodTicks > 0) {
+			return;
+		}
+		if (huntMoodCooldown > 0) {
+			huntMoodCooldown--;
+			return;
+		}
+		double chance = SmartTributeBrain.lateGameHuntChance(cachedRemainingCombatants);
+		if (chance <= 0.0D) {
+			return;
+		}
+		huntMoodCooldown = GamesConfig.LATE_GAME_HUNT_DECISION_INTERVAL_TICKS;
+		if (tribute.getRandom().nextDouble() >= chance) {
+			return;
+		}
+		int min = Math.min(GamesConfig.LATE_GAME_HUNT_MIN_TICKS, GamesConfig.LATE_GAME_HUNT_MAX_TICKS);
+		int max = Math.max(GamesConfig.LATE_GAME_HUNT_MIN_TICKS, GamesConfig.LATE_GAME_HUNT_MAX_TICKS);
+		huntMoodTicks = Mth.nextInt(tribute.getRandom(), min, max);
+		huntMoodCooldown = 0;
+	}
+
+	private boolean isHunting() {
+		return huntMoodTicks > 0;
+	}
+
 	// ======================================================================================
 	// Looting
 	// ======================================================================================
@@ -192,9 +230,8 @@ public final class SimpleTributeBrain implements TributeBrain {
 			return;
 		}
 
-		// Late game: an armed tribute stops looting and goes hunting for the next tribute.
-		if (!TributeLootPolicy.needsLoot(tribute)
-				&& cachedRemainingCombatants <= GamesConfig.LATE_GAME_HUNT_COMBATANTS) {
+		// Late game: in a hunt mood, an armed tribute stops looting and goes looking for a rival.
+		if (!TributeLootPolicy.needsLoot(tribute) && isHunting()) {
 			tribute.setTributeState(TributeState.FIGHTING);
 			return;
 		}
@@ -322,7 +359,7 @@ public final class SimpleTributeBrain implements TributeBrain {
 
 	private void tickFighting(TributeEntity tribute, TributeContext context) {
 		int remaining = cachedRemainingCombatants;
-		boolean lateGameHunt = remaining <= GamesConfig.LATE_GAME_HUNT_COMBATANTS;
+		boolean lateGameHunt = isHunting();
 		// Using a healing item takes time. The tribute stands still and does not fight.
 		if (handleHealing(tribute)) {
 			return;
@@ -339,12 +376,15 @@ public final class SimpleTributeBrain implements TributeBrain {
 			healCooldown = GamesConfig.HEAL_DECISION_INTERVAL_TICKS;
 		}
 
-		if (handleDuelBreak(tribute, remaining, context)) {
+		if (handleDuelBreak(tribute, context)) {
 			return;
 		}
 
 		if (targetScanCooldown <= 0 || target == null || !TributeActions.isHostileTarget(tribute, target)) {
-			targetScanCooldown = lateGameHunt ? GamesConfig.LATE_GAME_TARGET_SCAN_INTERVAL_TICKS
+			targetScanCooldown = lateGameHunt
+					? Mth.nextInt(tribute.getRandom(), GamesConfig.LATE_GAME_TARGET_SCAN_INTERVAL_TICKS,
+							Math.max(GamesConfig.LATE_GAME_TARGET_SCAN_INTERVAL_TICKS,
+									GamesConfig.LATE_GAME_TARGET_SCAN_MAX_INTERVAL_TICKS))
 					: GamesConfig.TARGET_SCAN_INTERVAL_TICKS;
 			LivingEntity found = findTarget(tribute, context);
 			if (found != null) {
@@ -406,14 +446,8 @@ public final class SimpleTributeBrain implements TributeBrain {
 	}
 
 	/** Backs away from a duel partner during a mutual break. Healing is handled above. */
-	private boolean handleDuelBreak(TributeEntity tribute, int remainingCombatants, TributeContext context) {
+	private boolean handleDuelBreak(TributeEntity tribute, TributeContext context) {
 		TributeEntity partner = TributeDuels.findBreakPartner(tribute);
-		if (remainingCombatants <= GamesConfig.LATE_GAME_NO_DUEL_BREAK_COMBATANTS) {
-			if (partner != null) {
-				TributeDuels.remove(tribute);
-			}
-			return false;
-		}
 		if (partner == null) {
 			return false;
 		}
@@ -514,23 +548,14 @@ public final class SimpleTributeBrain implements TributeBrain {
 		if (best != null) {
 			return best;
 		}
-		int remaining = cachedRemainingCombatants;
-		boolean hunt = remaining <= GamesConfig.LATE_GAME_HUNT_COMBATANTS;
-		// Nothing in normal range: the last enemy or the late-game hunt searches the whole arena.
+		boolean hunt = isHunting();
+		// Nothing in normal range: the last enemy or a late-game hunt mood searches the whole arena.
 		if (hunt || TributeActions.isPlayerLastEnemy(tribute, context)) {
 			double range = Math.max(Math.max(GamesConfig.TARGET_RANGE, GamesConfig.LAST_ENEMY_RANGE),
 					context.roamRadius() * 2.0D + 8.0D);
 			best = findNearestTarget(tribute, range);
 			if (best != null) {
 				return best;
-			}
-		}
-		if (hunt) {
-			for (LivingEntity candidate : context.activeCombatants()) {
-				if (candidate != tribute && candidate.isAlive() && candidate.level().equals(tribute.level())
-						&& TributeActions.isHostileTarget(tribute, candidate)) {
-					return candidate;
-				}
 			}
 		}
 		return null;

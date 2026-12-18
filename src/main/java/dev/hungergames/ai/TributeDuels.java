@@ -36,11 +36,8 @@ public final class TributeDuels {
 		return shouldBreak(accumulatedDamage, chanceRoll, Integer.MAX_VALUE);
 	}
 
-	/** Duel break chance for the number of living combatants left; lower in the late game. */
+	/** Duel break chance for the number of living combatants left; rarer in the late game, never zero. */
 	public static double breakChance(int remainingCombatants) {
-		if (remainingCombatants <= GamesConfig.LATE_GAME_NO_DUEL_BREAK_COMBATANTS) {
-			return 0.0D;
-		}
 		double pressure = SmartTributeBrain.lateGamePressure(remainingCombatants);
 		return GamesConfig.DUEL_BREAK_CHANCE
 				* (1.0D - pressure * (1.0D - GamesConfig.LATE_GAME_DUEL_BREAK_FACTOR));

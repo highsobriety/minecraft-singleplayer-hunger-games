@@ -238,25 +238,60 @@ class SmartTributeBrainTest {
 				"late-game pressure must rise as fewer combatants remain");
 		assertTrue(SmartTributeBrain.lateGamePressure(12) == 0.0D,
 				"no late-game pressure with many combatants left");
-		assertTrue(SmartTributeBrain.fleeChance(4) == 0.0D, "no fleeing at 4 or fewer combatants");
+		assertTrue(SmartTributeBrain.fleeChance(4) > 0.0D && SmartTributeBrain.fleeChance(4) < GamesConfig.FLEE_CHANCE,
+				"fleeing drops late but never becomes impossible");
+		assertTrue(SmartTributeBrain.fleeChance(2) > 0.0D
+					&& SmartTributeBrain.fleeChance(2) < SmartTributeBrain.fleeChance(4),
+				"even two survivors keep a small chance to run and heal");
 		assertTrue(SmartTributeBrain.fleeChance(6) < GamesConfig.FLEE_CHANCE,
 				"fleeing chance must drop as fewer combatants remain");
-		assertTrue(SmartTributeBrain.allianceChance(6) == 0.0D, "no new teams at 6 or fewer combatants");
-		assertTrue(SmartTributeBrain.allianceChance(8) < GamesConfig.ALLIANCE_CHANCE,
-				"teaming chance must drop as fewer combatants remain");
+		assertTrue(SmartTributeBrain.allianceChance(6) > 0.0D
+					&& SmartTributeBrain.allianceChance(6) < GamesConfig.ALLIANCE_CHANCE,
+				"teaming drops late but can still happen");
+		assertTrue(SmartTributeBrain.allianceChance(2) > 0.0D
+					&& SmartTributeBrain.allianceChance(2) < SmartTributeBrain.allianceChance(6),
+				"a rare late truce stays possible without becoming common");
+		assertTrue(SmartTributeBrain.allianceBetrayalChance(6) > 0.0D
+					&& SmartTributeBrain.allianceBetrayalChance(6) < 1.0D,
+				"late-game pressure strains teams by chance, not with a forced break");
+		assertTrue(SmartTributeBrain.allianceBetrayalChance(12) == 0.0D,
+				"no betrayal pressure with many combatants left");
 		assertTrue(SmartTributeBrain.chaseChance(3) > GamesConfig.CHASE_CHANCE,
 				"chasers must be more likely to keep hunting in the late game");
 		assertTrue(SmartTributeBrain.chaseGiveUpChance(3) < GamesConfig.CHASE_GIVE_UP_CHANCE,
 				"chasers must give up less often in the late game");
-		assertTrue(GamesConfig.LATE_GAME_HUNT_COMBATANTS < GamesConfig.LATE_GAME_START_COMBATANTS,
-				"full-arena hunting starts after pressure begins");
-		assertTrue(GamesConfig.LATE_GAME_TARGET_SCAN_INTERVAL_TICKS < GamesConfig.TARGET_SCAN_INTERVAL_TICKS,
-				"late-game target scans must be faster");
+		double boldHunt = SmartTributeBrain.lateGameHuntChance(8, SmartTributeBrain.TributePersonality.BOLD);
+		double teamHunt = SmartTributeBrain.lateGameHuntChance(8, SmartTributeBrain.TributePersonality.TEAM_PLAYER);
+		double defensiveHunt = SmartTributeBrain.lateGameHuntChance(8, SmartTributeBrain.TributePersonality.DEFENSIVE);
+		assertTrue(teamHunt > 0.0D && teamHunt < 1.0D, "a late-game hunt mood is a chance, not a switch");
+		assertTrue(boldHunt > teamHunt && teamHunt > defensiveHunt && defensiveHunt > 0.0D,
+				"personalities nudge the hunt chance without removing anyone");
+		assertTrue(SmartTributeBrain.lateGameHuntChance(3, SmartTributeBrain.TributePersonality.TEAM_PLAYER) > teamHunt,
+				"hunt moods become more common as fewer combatants remain");
+		assertTrue(SmartTributeBrain.lateGameHuntChance(12, SmartTributeBrain.TributePersonality.BOLD) == 0.0D,
+				"no hunt moods with many combatants left");
+		assertTrue(SmartTributeBrain.lateGameHuntChance(1, SmartTributeBrain.TributePersonality.BOLD) < 1.0D,
+				"even at full pressure a tribute still has normal moments");
+		assertTrue(GamesConfig.LATE_GAME_HUNT_DECISION_INTERVAL_TICKS > 0);
+		assertTrue(GamesConfig.LATE_GAME_HUNT_MIN_TICKS > 0
+					&& GamesConfig.LATE_GAME_HUNT_MAX_TICKS > GamesConfig.LATE_GAME_HUNT_MIN_TICKS,
+				"hunt moods last for a short random time");
+		assertTrue(GamesConfig.LATE_GAME_HUNT_ABANDON_CHANCE > 0.0D
+					&& GamesConfig.LATE_GAME_HUNT_ABANDON_CHANCE < 1.0D,
+				"only some hunt moods leave an area or outskirt trip");
+		assertTrue(GamesConfig.LATE_GAME_TARGET_SCAN_INTERVAL_TICKS
+					< GamesConfig.LATE_GAME_TARGET_SCAN_MAX_INTERVAL_TICKS
+					&& GamesConfig.LATE_GAME_TARGET_SCAN_MAX_INTERVAL_TICKS < GamesConfig.TARGET_SCAN_INTERVAL_TICKS,
+				"hunt moods scan a little faster, with a varying delay");
+		assertTrue(SmartTributeBrain.territoryChance(3) > 0.0D
+					&& SmartTributeBrain.territoryChance(3) < GamesConfig.TERRITORY_CHANCE,
+				"territory claims become rare late but do not stop completely");
 		assertTrue(TributeDuels.breakChance(12) == GamesConfig.DUEL_BREAK_CHANCE,
 				"normal duel break chance stays the same with many combatants");
-		assertTrue(TributeDuels.breakChance(4) == 0.0D, "no duel breaks at 4 or fewer combatants");
-		assertTrue(TributeDuels.breakChance(8) < GamesConfig.DUEL_BREAK_CHANCE,
-				"duel breaks must be rarer in the late game");
+		assertTrue(TributeDuels.breakChance(4) > 0.0D
+					&& TributeDuels.breakChance(4) < TributeDuels.breakChance(8)
+					&& TributeDuels.breakChance(8) < GamesConfig.DUEL_BREAK_CHANCE,
+				"duel breaks become rarer late but never impossible");
 	}
 
 	@Test
