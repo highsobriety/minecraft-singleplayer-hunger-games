@@ -150,6 +150,12 @@ public final class GamesConfig {
 	public static final double STRUCTURE_DOME_GAP = 5.0;
 	/** Minimum distance (blocks) between the centers of two random structures. */
 	public static final double STRUCTURE_SPACING = 9.0;
+	/** Maximum ground height difference (blocks) inside a normal structure site, so it does not sit on a cliff. */
+	public static final int STRUCTURE_MAX_SITE_SLOPE = 4;
+	/** Maximum ground height difference (blocks) inside a rare landmark site. */
+	public static final int STRUCTURE_RARE_MAX_SITE_SLOPE = 5;
+	/** Deepest (blocks) a structure pad fills down to solid ground, so the pad never floats. */
+	public static final int STRUCTURE_FOUNDATION_DEPTH = 10;
 	/** Chance that a structure gets a loot chest. */
 	public static final double STRUCTURE_CHEST_CHANCE = 0.9;
 	/** Chance that a structure gets one extra loot chest. */
@@ -196,6 +202,16 @@ public final class GamesConfig {
 	public static final double OUTSKIRT_TREE_CHANCE = 0.30;
 	/** Trees stay at least this many blocks inside the dome shell. */
 	public static final double TREE_DOME_GAP = 10.0;
+	/** Share of forest-ring trees kept when a center style has its own themed outskirts pattern. */
+	public static final double CENTER_DECOR_TREE_SHARE = 0.30D;
+	/** Arc spacing (blocks) between angular feature slots around the center ring. */
+	public static final double CENTER_DECOR_SLOT_SPACING = 4.6D;
+	/** Every Nth slot gets a feature, so the ring has evenly spaced clusters and open gaps. */
+	public static final int CENTER_DECOR_SLOT_STEP = 3;
+	/** Small inward/outward wave (blocks) so feature slots do not form a perfect circle. */
+	public static final double CENTER_DECOR_RADIAL_WAVE = 0.6D;
+	/** Inset (blocks) of feature slots from the forest ring edges. */
+	public static final double CENTER_DECOR_RING_INSET = 1.2D;
 	/** When true, the arena terrain follows the biome the player stands in (snow, sand, and so on). */
 	public static final boolean ARENA_BIOME_THEME_ENABLED = true;
 	/** Chance that the starting platforms use a random style instead of the classic stone bricks. */

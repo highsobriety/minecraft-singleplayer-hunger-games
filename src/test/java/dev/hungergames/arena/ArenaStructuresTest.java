@@ -8,6 +8,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import java.util.EnumSet;
+import java.util.List;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -64,6 +65,43 @@ class ArenaStructuresTest {
 		assertTrue(ArenaStructures.StructureKind.GHOST_TOWN.isRare());
 		assertTrue(!ArenaStructures.StructureKind.HUT.isRare());
 
+		// Center-ring decor uses cacti and dry ruins in deserts, and style features in themed centers.
+		List<ArenaCenterDecor.OutskirtFeature> desert = ArenaCenterDecor.featuresFor(ArenaTheme.DESERT,
+				ArenaCenterStyle.CLASSIC);
+		assertTrue(desert.contains(ArenaCenterDecor.OutskirtFeature.CACTUS),
+				"desert outskirts must have cacti");
+		assertTrue(desert.contains(ArenaCenterDecor.OutskirtFeature.RUIN),
+				"desert outskirts must have small sandstone ruins");
+		assertTrue(!desert.contains(ArenaCenterDecor.OutskirtFeature.LEAF_BUSH),
+				"desert outskirts should not use leafy bushes");
+		List<ArenaCenterDecor.OutskirtFeature> badlands = ArenaCenterDecor.featuresFor(ArenaTheme.BADLANDS,
+				ArenaCenterStyle.BONFIRE);
+		assertTrue(badlands.contains(ArenaCenterDecor.OutskirtFeature.CACTUS)
+					&& badlands.contains(ArenaCenterDecor.OutskirtFeature.CAMP_LOG),
+				"badlands keep cacti and add the center style feature");
+		List<ArenaCenterDecor.OutskirtFeature> temperate = ArenaCenterDecor.featuresFor(ArenaTheme.TEMPERATE,
+				ArenaCenterStyle.CLASSIC);
+		assertTrue(temperate.contains(ArenaCenterDecor.OutskirtFeature.LEAF_BUSH)
+					&& temperate.contains(ArenaCenterDecor.OutskirtFeature.FLOWERS)
+					&& temperate.contains(ArenaCenterDecor.OutskirtFeature.RUIN),
+				"temperate outskirts have bushes, flowers and small ruins");
+		assertTrue(ArenaCenterDecor.featuresFor(ArenaTheme.TEMPERATE, ArenaCenterStyle.CRYSTAL_GEODE)
+				.contains(ArenaCenterDecor.OutskirtFeature.CRYSTAL_CLUSTER));
+		assertTrue(ArenaCenterDecor.featuresFor(ArenaTheme.TEMPERATE, ArenaCenterStyle.MUSHROOM_GROVE)
+				.contains(ArenaCenterDecor.OutskirtFeature.MUSHROOM_CLUSTER));
+		assertTrue(ArenaCenterDecor.featuresFor(ArenaTheme.TEMPERATE, ArenaCenterStyle.SCULPTURE)
+				.contains(ArenaCenterDecor.OutskirtFeature.PEDESTAL));
+		assertTrue(ArenaCenterDecor.featuresFor(ArenaTheme.TEMPERATE, ArenaCenterStyle.STONE_CIRCLE)
+				.contains(ArenaCenterDecor.OutskirtFeature.STANDING_STONE));
+		assertTrue(ArenaCenterDecor.featuresFor(ArenaTheme.TEMPERATE, ArenaCenterStyle.HEDGE_MAZE)
+				.contains(ArenaCenterDecor.OutskirtFeature.HEDGE));
+		assertTrue(ArenaCenterDecor.featuresFor(ArenaTheme.TEMPERATE, ArenaCenterStyle.AMPHITHEATER)
+				.contains(ArenaCenterDecor.OutskirtFeature.RUIN));
+		assertTrue(ArenaCenterDecor.outskirtSlotCount(46.0D) >= 12,
+				"the center ring has enough slots for an even pattern");
+		assertTrue(ArenaCenterDecor.outskirtSlotCount(82.0D) > ArenaCenterDecor.outskirtSlotCount(46.0D),
+				"bigger arenas get more slots around the ring");
+
 		RandomSource random = RandomSource.create(424242L);
 		int samples = 100000;
 		int volcanoes = 0;
@@ -113,6 +151,24 @@ class ArenaStructuresTest {
 				assertTrue(max - kind.halfSize() > settings.arenaRadius(),
 						"every structure footprint stays outside the flat base and inside the dome");
 			}
+		}
+
+		// Structures need gentle, dry land and a filled foundation so pads never float.
+		assertTrue(GamesConfig.STRUCTURE_FOUNDATION_DEPTH >= 4,
+				"pads fill down far enough to reach the ground under a slope");
+		assertTrue(ArenaStructures.fitsSiteFootprint(0, ArenaStructures.StructureKind.HUT));
+		assertTrue(ArenaStructures.fitsSiteFootprint(GamesConfig.STRUCTURE_MAX_SITE_SLOPE,
+				ArenaStructures.StructureKind.HUT));
+		assertTrue(!ArenaStructures.fitsSiteFootprint(GamesConfig.STRUCTURE_MAX_SITE_SLOPE + 1,
+				ArenaStructures.StructureKind.HUT), "cliff sites must be rejected for normal structures");
+		assertTrue(ArenaStructures.fitsSiteFootprint(GamesConfig.STRUCTURE_RARE_MAX_SITE_SLOPE,
+				ArenaStructures.StructureKind.GHOST_TOWN));
+		assertTrue(!ArenaStructures.fitsSiteFootprint(GamesConfig.STRUCTURE_RARE_MAX_SITE_SLOPE + 1,
+				ArenaStructures.StructureKind.GHOST_TOWN), "cliff sites must be rejected for rare structures");
+		for (ArenaStructures.StructureKind kind : ArenaStructures.StructureKind.values()) {
+			assertTrue(ArenaStructures.maxSiteHeightSpread(kind) >= 2
+					&& ArenaStructures.maxSiteHeightSpread(kind) <= 6,
+					"site slope limits stay gentle for " + kind);
 		}
 	}
 }

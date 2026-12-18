@@ -57,7 +57,10 @@ public final class ArenaBuilder {
 		List<BlockPos> chestPositions = new ArrayList<>(
 				ArenaCenterBuilder.build(level, floorCenter, random, settings, theme, centerStyle));
 		buildPlatforms(level, floorCenter, settings, platformStyle, centerStyle);
-		plantTrees(level, floorCenter, random, settings, theme);
+		TreeGrid centerRing = new TreeGrid();
+		plantTrees(level, floorCenter, random, settings, theme, centerStyle, centerRing);
+		// Bushes, cacti, flowers, ruins and style features in a pattern around the flat center.
+		ArenaCenterDecor.decorate(level, floorCenter, random, settings, theme, centerStyle, centerRing);
 		// A dense tree belt surrounds the flat base, with more trees spread through the natural land.
 		plantOutskirtTrees(level, floorCenter, random, settings, theme);
 		// Optional random structures with extra loot chests. Built after trees so they clear their spot.
@@ -199,7 +202,7 @@ public final class ArenaBuilder {
 	}
 
 	private static void plantTrees(ServerLevel level, BlockPos floorCenter, RandomSource random,
-			MatchSettings settings, ArenaTheme theme) {
+			MatchSettings settings, ArenaTheme theme, ArenaCenterStyle centerStyle, TreeGrid trunks) {
 		if (theme.trees().length == 0) {
 			return;
 		}
@@ -208,9 +211,11 @@ public final class ArenaBuilder {
 		int floorY = floorCenter.getY();
 		int radius = settings.arenaRadius();
 		double forestInner = settings.forestInnerRadius();
-		TreeGrid trunks = new TreeGrid();
 		int treeCount = 0;
 		int maxTrees = settings.treeMaxCount();
+		if (centerStyle != ArenaCenterStyle.CLASSIC && centerStyle != ArenaCenterStyle.LAKE) {
+			maxTrees = Math.max(4, (int) Math.round(maxTrees * GamesConfig.CENTER_DECOR_TREE_SHARE));
+		}
 		int attempts = 0;
 		int maxAttempts = settings.treeAttempts();
 		double minR = forestInner + 1.0D;
@@ -354,14 +359,14 @@ public final class ArenaBuilder {
 	}
 
 	/** O(1) trunk proximity check over a small grid, replacing a scan of every placed tree. */
-	private static final class TreeGrid {
+	static final class TreeGrid {
 		private final Set<Long> cells = new HashSet<>();
 
 		private static long key(int x, int z) {
 			return ((long) x << 32) ^ (z & 0xFFFFFFFFL);
 		}
 
-		private boolean tooClose(int x, int z) {
+		boolean tooClose(int x, int z) {
 			for (int dx = -2; dx <= 2; dx++) {
 				for (int dz = -2; dz <= 2; dz++) {
 					if (cells.contains(key(x + dx, z + dz))) {
@@ -372,7 +377,7 @@ public final class ArenaBuilder {
 			return false;
 		}
 
-		private void add(int x, int z) {
+		void add(int x, int z) {
 			cells.add(key(x, z));
 		}
 	}

@@ -9,14 +9,17 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.ChestBlock;
 import net.minecraft.world.level.block.LeavesBlock;
 import net.minecraft.world.level.block.entity.ChestBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.levelgen.Heightmap;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -78,8 +81,12 @@ public final class ArenaStructures {
 	/** Number of trap layouts: TNT pressure plate, lava pit, water pit. */
 	private static final int TRAP_TYPE_COUNT = 3;
 	/** Vertical ground search range for the natural ring (blocks above and below the floor). */
-	private static final int GROUND_SCAN_UP = 10;
-	private static final int GROUND_SCAN_DOWN = 8;
+	private static final int GROUND_SCAN_UP = 16;
+	private static final int GROUND_SCAN_DOWN = 12;
+	/** How far down a footprint column scans through leaves or trunks to find real ground. */
+	private static final int FOOTPRINT_SCAN_DEPTH = 26;
+	/** Marker for a footprint column with no usable land (water, cliff, or no ground). */
+	private static final int NO_GROUND = Integer.MIN_VALUE;
 
 	private ArenaStructures() {
 	}
@@ -136,6 +143,16 @@ public final class ArenaStructures {
 				first.halfSize() + second.halfSize() + 2.0D);
 	}
 
+	/** Maximum allowed ground height spread (blocks) inside a footprint of this kind. */
+	public static int maxSiteHeightSpread(StructureKind kind) {
+		return kind.isRare() ? GamesConfig.STRUCTURE_RARE_MAX_SITE_SLOPE : GamesConfig.STRUCTURE_MAX_SITE_SLOPE;
+	}
+
+	/** True when a footprint's ground height spread is gentle enough for this kind. */
+	public static boolean fitsSiteFootprint(int heightSpread, StructureKind kind) {
+		return heightSpread >= 0 && heightSpread <= maxSiteHeightSpread(kind);
+	}
+
 	/**
 	 * Places random structures when {@link MatchSettings#structures()} is true.
 	 *
@@ -161,20 +178,29 @@ public final class ArenaStructures {
 		for (int i = 0; i < target; i++) {
 			double sectorAngle = offset + i * sector;
 			StructureKind kind = chooseStructureType(random);
-			for (int attempt = 0; attempt < 80; attempt++) {
+			int half = kind.halfSize();
+			// Keep the whole footprint outside the flat base and clear of the dome shell.
+			double minKindRadius = Math.max(minRadius, settings.arenaRadius() + half + 0.5D);
+			double maxKindRadius = Math.min(maxRadius,
+					settings.domeRadius() - GamesConfig.STRUCTURE_DOME_GAP - half * 1.45D);
+			if (maxKindRadius <= minKindRadius) {
+				continue;
+			}
+			for (int attempt = 0; attempt < 140; attempt++) {
 				double angle = sectorAngle + (random.nextDouble() - 0.5D) * sector * 0.8D;
-				double radius = sampleAreaRadius(random, minRadius, maxRadius);
+				double radius = sampleAreaRadius(random, minKindRadius, maxKindRadius);
 				int dx = (int) Math.round(Math.cos(angle) * radius);
 				int dz = (int) Math.round(Math.sin(angle) * radius);
 				if (tooCloseToStructure(placed, floorCenter, dx, dz, kind)) {
 					continue;
 				}
-				BlockPos base = findGround(level, floorCenter, dx, dz);
+				// Only build on gentle land: every footprint column must have solid ground
+				// and the height spread must be small, so no structure sits in the air or on a cliff.
+				BlockPos base = findFlatGround(level, floorCenter, dx, dz, half, maxSiteHeightSpread(kind));
 				if (base == null) {
 					continue;
 				}
-				// Prepare a pad and clear the footprint so the structure sits on natural ground.
-				prepareSite(level, base, theme, kind.halfSize());
+				prepareSite(level, base, theme, kind, random);
 				switch (kind) {
 					case HUT -> buildHut(level, base, random, chests);
 					case TOWER -> buildTower(level, base, random, chests);
@@ -185,6 +211,7 @@ public final class ArenaStructures {
 					case VOLCANO -> buildVolcano(level, base, random, chests);
 					case GHOST_TOWN -> buildGhostTown(level, base, random, chests);
 				}
+				decorateSiteEdges(level, base, random, theme, half);
 				placed.add(new Site(base.immutable(), kind));
 				break;
 			}
@@ -204,27 +231,84 @@ public final class ArenaStructures {
 		return Math.sqrt(lo * lo + random.nextDouble() * (hi * hi - lo * lo));
 	}
 
-	/** Finds solid natural ground with room above it near the arena floor height. */
-	@Nullable
-	private static BlockPos findGround(ServerLevel level, BlockPos floorCenter, int dx, int dz) {
-		int x = floorCenter.getX() + dx;
-		int z = floorCenter.getZ() + dz;
-		int floorY = floorCenter.getY();
-		for (int dy = GROUND_SCAN_UP; dy >= -GROUND_SCAN_DOWN; dy--) {
-			BlockPos pos = new BlockPos(x, floorY + dy, z);
+	/** True for solid natural ground that can support a structure pad. */
+	private static boolean isSupport(BlockState state) {
+		return state.isSolid() && state.getFluidState().isEmpty()
+				&& !(state.getBlock() instanceof LeavesBlock) && !state.is(BlockTags.LOGS);
+	}
+
+	/** Ground surface Y for one column, skipping trees and plants, or NO_GROUND for water and cliffs. */
+	private static int groundSurfaceY(ServerLevel level, int x, int z, int floorY) {
+		int top = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
+		int minY = Math.max(level.getMinBuildHeight() + 1, top - FOOTPRINT_SCAN_DEPTH);
+		for (int y = top - 1; y >= minY; y--) {
+			BlockPos pos = new BlockPos(x, y, z);
 			BlockState state = level.getBlockState(pos);
-			if (!state.isSolid() || !state.getFluidState().isEmpty()) {
+			if (state.isAir()) {
 				continue;
 			}
 			if (state.getBlock() instanceof LeavesBlock || state.is(BlockTags.LOGS)) {
 				continue;
 			}
-			BlockPos above = pos.above();
-			if (level.getBlockState(above).canBeReplaced() && level.getBlockState(above.above()).canBeReplaced()) {
-				return pos.immutable();
+			if (!state.getFluidState().isEmpty()) {
+				return NO_GROUND;
+			}
+			if (!state.isSolid()) {
+				continue;
+			}
+			if (y < floorY - GROUND_SCAN_DOWN || y > floorY + GROUND_SCAN_UP) {
+				return NO_GROUND;
+			}
+			return y;
+		}
+		return NO_GROUND;
+	}
+
+	/**
+	 * Finds a flat, dry land footprint near the arena floor. Every column of the footprint must
+	 * be on solid land (not water, lava, leaves or logs), and the ground heights must fit
+	 * within {@code maxSpread}. The base Y is the median column height, so the pad sits on the
+	 * land with shallow cuts and fills instead of floating over a slope.
+	 */
+	@Nullable
+	private static BlockPos findFlatGround(ServerLevel level, BlockPos floorCenter, int dx, int dz,
+			int halfSize, int maxSpread) {
+		int cx = floorCenter.getX() + dx;
+		int cz = floorCenter.getZ() + dz;
+		int floorY = floorCenter.getY();
+		int centerY = groundSurfaceY(level, cx, cz, floorY);
+		if (centerY == NO_GROUND) {
+			return null;
+		}
+		int side = halfSize * 2 + 1;
+		int[] heights = new int[side * side];
+		int index = 0;
+		int minY = centerY;
+		int maxY = centerY;
+		for (int ox = -halfSize; ox <= halfSize; ox++) {
+			for (int oz = -halfSize; oz <= halfSize; oz++) {
+				if (ox == 0 && oz == 0) {
+					heights[index++] = centerY;
+					continue;
+				}
+				int y = groundSurfaceY(level, cx + ox, cz + oz, floorY);
+				if (y == NO_GROUND) {
+					return null;
+				}
+				heights[index++] = y;
+				if (y < minY) {
+					minY = y;
+				}
+				if (y > maxY) {
+					maxY = y;
+				}
+				if (maxY - minY > maxSpread) {
+					return null;
+				}
 			}
 		}
-		return null;
+		Arrays.sort(heights);
+		return new BlockPos(cx, heights[heights.length / 2], cz);
 	}
 
 	private static boolean tooCloseToStructure(List<Site> placed, BlockPos floorCenter, int dx, int dz,
@@ -254,20 +338,43 @@ public final class ArenaStructures {
 		return false;
 	}
 
-	/** Clears plants, leaves and logs above the site and builds a flat pad under the structure. */
-	private static void prepareSite(ServerLevel level, BlockPos base, ArenaTheme theme, int halfSize) {
+	/**
+	 * Prepares a chamfered flat pad under a structure: keeps natural solid ground at pad level,
+	 * fills every air gap under the pad down to solid ground, then clears plants and trees above.
+	 * This keeps walls on land and stops any pad edge from floating over a slope.
+	 */
+	private static void prepareSite(ServerLevel level, BlockPos base, ArenaTheme theme,
+			StructureKind kind, RandomSource random) {
 		BlockState air = Blocks.AIR.defaultBlockState();
-		BlockState pad = theme.groundBlock().defaultBlockState();
+		BlockState padGround = theme.groundBlock().defaultBlockState();
+		BlockState padPatch = theme.patchBlock() == null ? null : theme.patchBlock().defaultBlockState();
 		BlockState filler = theme.fillerBlock().defaultBlockState();
+		int halfSize = kind.halfSize();
 		for (int ox = -halfSize; ox <= halfSize; ox++) {
 			for (int oz = -halfSize; oz <= halfSize; oz++) {
-				// A flat pad at ground level so walls never float over slopes.
-				setIfChanged(level, base.offset(ox, 0, oz), pad);
-				for (int below = 1; below <= 3; below++) {
-					BlockPos fillPos = base.offset(ox, -below, oz);
-					if (level.getBlockState(fillPos).isAir()) {
-						level.setBlock(fillPos, filler, 2);
+				boolean corner = Math.abs(ox) == halfSize && Math.abs(oz) == halfSize;
+				if (corner && kind != StructureKind.SHRINE) {
+					// Chamfer the unused outer corners so the pad looks less like a square slab.
+					continue;
+				}
+				BlockPos padPos = base.offset(ox, 0, oz);
+				BlockState existing = level.getBlockState(padPos);
+				if (!isSupport(existing)) {
+					BlockState pad = padGround;
+					if (padPatch != null && theme.patchChance() > 0.0F
+							&& random.nextFloat() < theme.patchChance()) {
+						pad = padPatch;
 					}
+					setIfChanged(level, padPos, pad);
+				}
+				// Fill all the way down to solid ground so no pad block hangs over air.
+				for (int below = 1; below <= GamesConfig.STRUCTURE_FOUNDATION_DEPTH; below++) {
+					BlockPos fillPos = base.offset(ox, -below, oz);
+					BlockState belowState = level.getBlockState(fillPos);
+					if (isSupport(belowState)) {
+						break;
+					}
+					level.setBlock(fillPos, filler, 2);
 				}
 				for (int oy = 1; oy <= 18; oy++) {
 					BlockPos pos = base.offset(ox, oy, oz);
@@ -275,6 +382,43 @@ public final class ArenaStructures {
 						level.setBlock(pos, air, 2);
 					}
 				}
+			}
+		}
+	}
+
+	/** Adds natural biome cover (grass, flowers, dead bushes, ferns) around a finished structure. */
+	private static void decorateSiteEdges(ServerLevel level, BlockPos base, RandomSource random,
+			ArenaTheme theme, int halfSize) {
+		Block[] cover = theme.coverBlocks();
+		if (cover.length == 0 || theme.coverChance() <= 0.0F) {
+			return;
+		}
+		int target = 6 + random.nextInt(6);
+		int placed = 0;
+		for (int attempt = 0; attempt < 60 && placed < target; attempt++) {
+			double angle = random.nextDouble() * Math.PI * 2.0D;
+			double radius = halfSize + 1.0D + random.nextDouble() * 2.2D;
+			int ox = (int) Math.round(Math.cos(angle) * radius);
+			int oz = (int) Math.round(Math.sin(angle) * radius);
+			if (Math.abs(ox) <= halfSize && Math.abs(oz) <= halfSize) {
+				continue;
+			}
+			for (int dy = 2; dy >= -2; dy--) {
+				BlockPos groundPos = base.offset(ox, dy, oz);
+				BlockState ground = level.getBlockState(groundPos);
+				if (!isSupport(ground)) {
+					continue;
+				}
+				if (!theme.isGround(ground) && !ground.isSolid()) {
+					continue;
+				}
+				BlockPos above = groundPos.above();
+				if (level.getBlockState(above).isAir()) {
+					Block plant = cover[random.nextInt(cover.length)];
+					level.setBlock(above, plant.defaultBlockState(), 2);
+					placed++;
+				}
+				break;
 			}
 		}
 	}
@@ -320,7 +464,7 @@ public final class ArenaStructures {
 						|| tooClose(traps, x, z, GamesConfig.TRAP_SPACING)) {
 					continue;
 				}
-				BlockPos base = findGround(level, floorCenter, dx, dz);
+				BlockPos base = findFlatGround(level, floorCenter, dx, dz, TRAP_SITE_HALF, 2);
 				if (base == null) {
 					continue;
 				}
@@ -337,19 +481,23 @@ public final class ArenaStructures {
 		}
 	}
 
-	/** Clears plants and trees and prepares a small 5x5 flat pad for a trap. */
+	/** Clears plants and trees and prepares a supported 5x5 flat pad for a trap. */
 	private static void prepareTrapSite(ServerLevel level, BlockPos base, ArenaTheme theme) {
 		BlockState air = Blocks.AIR.defaultBlockState();
 		BlockState pad = theme.groundBlock().defaultBlockState();
 		BlockState filler = theme.fillerBlock().defaultBlockState();
 		for (int ox = -TRAP_SITE_HALF; ox <= TRAP_SITE_HALF; ox++) {
 			for (int oz = -TRAP_SITE_HALF; oz <= TRAP_SITE_HALF; oz++) {
-				setIfChanged(level, base.offset(ox, 0, oz), pad);
-				for (int below = 1; below <= 3; below++) {
+				BlockPos padPos = base.offset(ox, 0, oz);
+				if (!isSupport(level.getBlockState(padPos))) {
+					setIfChanged(level, padPos, pad);
+				}
+				for (int below = 1; below <= GamesConfig.STRUCTURE_FOUNDATION_DEPTH; below++) {
 					BlockPos fillPos = base.offset(ox, -below, oz);
-					if (level.getBlockState(fillPos).isAir()) {
-						level.setBlock(fillPos, filler, 2);
+					if (isSupport(level.getBlockState(fillPos))) {
+						break;
 					}
+					level.setBlock(fillPos, filler, 2);
 				}
 				for (int oy = 1; oy <= 12; oy++) {
 					BlockPos pos = base.offset(ox, oy, oz);
