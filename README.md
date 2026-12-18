@@ -27,7 +27,7 @@ A singleplayer Hunger Games mod for Minecraft Java Edition **1.21.1** on **Fabri
 | Java | **Java 21** | Required by Minecraft 1.21.1 and Fabric. Prism Launcher usually selects or downloads it for you. |
 | Fabric Loader | **0.16.0 or newer** | Built and tested with **0.20.1**; latest 0.16+ loader is fine. |
 | Fabric API | **`0.116.19+1.21.1`** | Required dependency. Use the build for Minecraft 1.21.1. |
-| Minecraft Singleplayer Hunger Games | **1.4.2** | File: **`hungergames-1.4.2.jar`**. Download it from the [Releases tab](https://github.com/highsobriety/minecraft-singleplayer-hunger-games/releases/latest). |
+| Minecraft Singleplayer Hunger Games | **1.4.3** | File: **`hungergames-1.4.3.jar`**. Download it from the [Releases tab](https://github.com/highsobriety/minecraft-singleplayer-hunger-games/releases/latest). |
 | Launcher | **[Prism Launcher](https://prismlauncher.org/) recommended** | Free and open source. Handles Minecraft, Fabric, Java, and mods in one place. |
 | Operating system | Windows, macOS or Linux | Any system that runs Minecraft Java 1.21.1. |
 
@@ -38,7 +38,7 @@ For modders: the project uses Mojang official mappings, Fabric Loom `1.14.10` (`
 1. Download and install **Prism Launcher** from <https://prismlauncher.org/>. Open it and sign in with your Microsoft account.
 2. Click **Add Instance**. Name it `Hunger Games`. Select Minecraft version **1.21.1**. In the Mod Loader section choose **Fabric**, with loader **0.20.1** (or any 0.16.0+ loader). Click **OK**.
 3. Right-click the new instance and choose **Edit**, then open the **Mods** tab. Click **Download mods**, search for **Fabric API**, pick version **`0.116.19+1.21.1`**, and click **Review and Download**.
-4. Download **`hungergames-1.4.2.jar`** from the [Releases tab](https://github.com/highsobriety/minecraft-singleplayer-hunger-games/releases/latest). In the Prism Mods tab click **Add file** (or **Add jar**) and select the downloaded mod JAR.
+4. Download **`hungergames-1.4.3.jar`** from the [Releases tab](https://github.com/highsobriety/minecraft-singleplayer-hunger-games/releases/latest). In the Prism Mods tab click **Add file** (or **Add jar**) and select the downloaded mod JAR.
 5. Check that both **Fabric API** and **Hunger Games** are enabled in the Mods list. In **Settings → Java**, make sure Java 21 is selected; Prism Launcher can download Java 21 for you if needed.
 6. Close the edit window and click **Launch**. Create or open a singleplayer world, get the Hunger Games Horn, and right-click to start.
 7. With 4 GB or more memory free, give the instance a little extra RAM in Prism's Java settings. Large arenas generate many chunks and can pause for a while on the first build.
@@ -48,7 +48,7 @@ For modders: the project uses Mojang official mappings, Fabric Loom `1.14.10` (`
 1. Install **Java 21**.
 2. Install **Minecraft Java Edition 1.21.1** with the official launcher and run it once so the game files exist.
 3. Install **Fabric Loader** for 1.21.1 from the Fabric installer at <https://fabricmc.net/use/installer/>.
-4. Download **Fabric API `0.116.19+1.21.1`** from Modrinth or CurseForge, and download **`hungergames-1.4.2.jar`** from the [Releases tab](https://github.com/highsobriety/minecraft-singleplayer-hunger-games/releases/latest).
+4. Download **Fabric API `0.116.19+1.21.1`** from Modrinth or CurseForge, and download **`hungergames-1.4.3.jar`** from the [Releases tab](https://github.com/highsobriety/minecraft-singleplayer-hunger-games/releases/latest).
 5. Put both JAR files in your Minecraft `mods` folder:
    - Windows: `%appdata%\.minecraft\mods`
    - macOS: `~/Library/Application Support/minecraft/mods`
@@ -70,14 +70,14 @@ The unit tests in `src/test/java` check the smart brain rules for bow back-away,
 On Windows use `gradlew.bat build`. The mod JAR is written to:
 
 ```
-build/libs/hungergames-1.4.2.jar
+build/libs/hungergames-1.4.3.jar
 ```
 
-`hungergames-1.4.2-sources.jar` is written next to it. `./gradlew runClient` starts a development client with the mod and Fabric API loaded. You need JDK 21 for the build.
+`hungergames-1.4.3-sources.jar` is written next to it. `./gradlew runClient` starts a development client with the mod and Fabric API loaded. You need JDK 21 for the build.
 
 ## Troubleshooting
 
-- **The game crashes on launch or the mod is missing:** check that Minecraft is **1.21.1**, Java is **21**, Fabric Loader is **0.16.0+**, and **Fabric API `0.116.19+1.21.1`** is in the same `mods` folder as `hungergames-1.4.2.jar`.
+- **The game crashes on launch or the mod is missing:** check that Minecraft is **1.21.1**, Java is **21**, Fabric Loader is **0.16.0+**, and **Fabric API `0.116.19+1.21.1`** is in the same `mods` folder as `hungergames-1.4.3.jar`.
 - **The game is slow or freezes after pressing Start Games:** arena building runs on the server thread. A Large arena can take a while on the first build in a new area. Wait for the countdown to appear; later builds in the same area are faster.
 - **I cannot break the dome after a match:** in survival, use a diamond or netherite pickaxe, or switch to creative mode. During a match, only creative players can break the dome.
 - **A match got stuck:** run `/hungergames stop`.
@@ -163,7 +163,7 @@ Four Hunger Games weapons are added. They appear in the **Combat** creative tab,
 
 NPC tributes use machetes, spears and scythes like other melee weapons (the spear has longer NPC attack reach too) and throw knives from their pack at enemies between 3.5 and 16 blocks away.
 
-**Attack animations:** the **machete** uses the normal sword swing. The **spear** has a short forward thrust animation (**0.6 seconds**, 12 ticks, `WeaponConfig.SPEAR_ANIM_TICKS`) and the **scythe** has a wider sweep animation (**0.9 seconds**, 18 ticks, `WeaponConfig.SCYTHE_ANIM_TICKS`). Players see them in first person and third person when they hit a mob with a spear or scythe. NPC tributes sync their attack animation to clients and play the same motion in third person. The **throwing knife** keeps its existing 0.4 second throw animation (first person, third person and NPCs).
+**Attack animations:** the **machete** uses the normal sword swing. The **spear** has a short forward thrust animation (**0.6 seconds**, 12 ticks, `WeaponConfig.SPEAR_ANIM_TICKS`) and the **scythe** has a wider sweep animation (**0.9 seconds**, 18 ticks, `WeaponConfig.SCYTHE_ANIM_TICKS`). Players see them in first person and third person when they hit a mob with a spear or scythe. NPC tributes sync their attack animation to clients and play the same motion in third person. The **throwing knife** has a 0.4 second **overhand** throw animation (first person, third person and NPCs): the arm pulls back behind the head, swings over the shoulder, and follows through.
 
 ### Bandage
 
@@ -295,6 +295,8 @@ After adding the stone circle, hedge maze and bonfire camp center styles, `./gra
 After adding the outskirt patrol, `./gradlew test build` passed all 57 unit tests and built `hungergames-1.4.1.jar`. Dedicated-server checks on a Small arena with a protocol client and RCON showed some tributes rolling the outskirt trip after looting, running toward anchors 94 to 147 blocks from the center, and one chosen tribute arriving within 4 blocks of its anchor about 119 blocks from the center in 11 seconds. In one 12-tribute check, 5 living tributes were at 111 to 118 blocks from the center at 60 seconds and several were still there at 80 seconds. In other checks, chosen tributes were often stopped at the dense tree belt near the flat base (about 50 blocks from the center) at the 75-second check, and no complete local patrol loop was seen before combat ended the trip or the observation ended. The full patrol path and the effect on match length were not confirmed in a client.
 
 After lowering the duel-break chance and adding bloodthirst, `./gradlew test build` passed all 62 unit tests and built `hungergames-1.4.2.jar`. Unit tests cover the rarer duel break chance, the bloodthirst roll rule (including the higher chance against a badly hurt target), and the bloodthirst durations and cooldown. This change was not played in a Minecraft client or on a dedicated server, so the in-game running, chasing and backing-off behaviour was not observed.
+
+After changing the throwing knife throw to an overhand motion, `./gradlew test build` passed all 62 unit tests and built `hungergames-1.4.3.jar`. The new hand motion was not viewed in a Minecraft client because this environment is headless; only the build and client code compilation were checked.
 
 **Not checked in a real Minecraft client:** this environment is headless, so I could not look at the game window or run a real singleplayer client. The setup menu layout, buttons, mouse clicks, text fit, visual look of the arena, Cornucopia, dome, wildlife, tribute skins, the new weapon textures and models, the thrown knife rendering, the throwing knife hand animation, held items, bow aim animation, chest lid animation, title layout, sounds, normal mouse/keyboard controls in survival, the spectator camera view, the spectator Mode row in the setup menu, the hollow Cornucopia entrance and interior, the inner chests, the TNT/lava/water trap visuals, the red endgame flares, the look of the lake and its 12 spokes, the platforms on pillars over the water, the flower beds, pedestals and white sculpture, the huge doubled dome, the tree belt and scattered outskirts trees, the new stone circle, hedge maze and bonfire camp looks, campfire smoke and lights, and the tributes' actual walking routes over hills, water and trees are therefore **unverified**. The protocol test and save/restart test confirmed the packets, save data and game logic, not the client rendering or the integrated-server menu click path.
 

@@ -24,13 +24,19 @@ import java.util.concurrent.ConcurrentHashMap;
 /**
  * Short throwing-hand animation for throwing knives.
  *
- * <p>The hand pulls back for the first third of the animation, snaps forward at the release,
- * and returns to rest. Clients play it from the server's throw packet for players and from
- * the synced animation age of {@link dev.hungergames.entity.TributeEntity} for NPCs.</p>
+ * <p>The hand pulls back behind the head for the first third of the animation, swings over the
+ * shoulder in an overhand arc to release the knife, follows through, and returns to rest.
+ * Clients play it from the server's throw packet for players and from the synced animation age
+ * of {@link dev.hungergames.entity.TributeEntity} for NPCs.</p>
  */
 public final class ThrowAnimation {
 	private static final float WINDUP_END = 0.35F;
 	private static final float SNAP_END = 0.62F;
+	/** Arm angle at full windup: raised up and back behind the head (radians, arm hangs down at 0). */
+	private static final float WINDUP_ANGLE = 2.45F;
+	/** Arm angle at release: forward and slightly above horizontal, after passing over the top. */
+	private static final float RELEASE_ANGLE = 4.55F;
+	private static final float TWO_PI = (float) (Math.PI * 2.0D);
 
 	private static final Map<Integer, PlayerThrow> PLAYER_THROWS = new ConcurrentHashMap<>();
 
@@ -105,7 +111,30 @@ public final class ThrowAnimation {
 		return 0.0F;
 	}
 
-	/** Applies the throw arm pose to a player or tribute model after vanilla model setup. */
+	/**
+	 * Arm swing for an overhand throw, in radians from the resting downward arm.
+	 * The angle keeps increasing: back and up behind the head, over the top, forward at release,
+	 * then down in front for the follow-through until it reaches a full turn (the resting pose).
+	 */
+	public static float swingAngle(float progress) {
+		if (progress <= 0.0F) {
+			return 0.0F;
+		}
+		if (progress < WINDUP_END) {
+			return WINDUP_ANGLE * easeOutCubic(progress / WINDUP_END);
+		}
+		if (progress < SNAP_END) {
+			return WINDUP_ANGLE + (RELEASE_ANGLE - WINDUP_ANGLE)
+					* easeInOutCubic((progress - WINDUP_END) / (SNAP_END - WINDUP_END));
+		}
+		if (progress < 1.0F) {
+			return RELEASE_ANGLE + (TWO_PI - RELEASE_ANGLE)
+					* easeInOutCubic((progress - SNAP_END) / (1.0F - SNAP_END));
+		}
+		return TWO_PI;
+	}
+
+	/** Applies the overhand throw arm pose to a player or tribute model after vanilla model setup. */
 	public static void applyToModel(PlayerModel<?> model, LivingEntity entity, InteractionHand hand, int ageTicks,
 			float partialTick) {
 		float progress = progress(ageTicks, partialTick);
@@ -119,9 +148,9 @@ public final class ThrowAnimation {
 				: entity.getMainArm().getOpposite();
 		ModelPart armPart = arm == HumanoidArm.RIGHT ? model.rightArm : model.leftArm;
 		float side = arm == HumanoidArm.RIGHT ? -1.0F : 1.0F;
-		// Negative xRot lifts the arm forward; positive lifts it back beside the head.
-		armPart.xRot += 2.10F * windup - 1.35F * release;
-		armPart.zRot += side * (0.38F * windup - 0.22F * release);
+		// Rotate the arm continuously over the shoulder, keeping it slightly out to clear the head.
+		armPart.xRot += swingAngle(progress);
+		armPart.zRot += side * 0.34F * Math.min(1.0F, windup + release);
 		model.rightSleeve.copyFrom(model.rightArm);
 		model.leftSleeve.copyFrom(model.leftArm);
 	}
@@ -149,13 +178,13 @@ public final class ThrowAnimation {
 		poseStack.pushPose();
 		// Same base hand position as vanilla ItemInHandRenderer.applyItemArmTransform.
 		poseStack.translate(side * 0.56F, -0.52F + equipProgress * -0.6F, -0.72F);
-		// Pull the knife up and back, then flick it forward.
-		poseStack.translate(side * (-0.18F * windup + 0.05F * release),
-				0.22F * windup + 0.05F * release,
-				0.12F * windup - 0.38F * release);
-		poseStack.mulPose(Axis.XP.rotationDegrees(60.0F * windup - 85.0F * release));
-		poseStack.mulPose(Axis.YP.rotationDegrees(side * (18.0F * windup - 22.0F * release)));
-		poseStack.mulPose(Axis.ZP.rotationDegrees(side * (25.0F * windup - 12.0F * release)));
+		// Raise the knife high and back beside the head, then swing it forward and down.
+		poseStack.translate(side * (0.10F * windup - 0.28F * release),
+				0.34F * windup - 0.10F * release,
+				0.16F * windup - 0.50F * release);
+		poseStack.mulPose(Axis.XP.rotationDegrees(55.0F * windup - 50.0F * release));
+		poseStack.mulPose(Axis.YP.rotationDegrees(side * (22.0F * windup - 18.0F * release)));
+		poseStack.mulPose(Axis.ZP.rotationDegrees(side * (30.0F * windup - 8.0F * release)));
 
 		// The knife leaves the inventory at once, so keep showing a knife during the short throw.
 		ItemStack renderStack = stack.isEmpty() ? new ItemStack(ModItems.THROWING_KNIFE) : stack;
