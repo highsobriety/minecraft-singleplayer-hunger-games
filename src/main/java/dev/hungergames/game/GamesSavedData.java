@@ -42,6 +42,9 @@ public final class GamesSavedData extends SavedData {
 	private final List<UUID> tributeIds = new ArrayList<>();
 	private final Set<UUID> deadTributeIds = new LinkedHashSet<>();
 	private final List<BlockPos> chestPositions = new ArrayList<>();
+	// Immutable snapshots so the every-tick AI context does not copy these lists each call.
+	private List<UUID> tributeIdsSnapshot = List.of();
+	private List<BlockPos> chestPositionsSnapshot = List.of();
 	private long nextFlareTick;
 
 	// Transient runtime presentation state (not saved).
@@ -141,11 +144,16 @@ public final class GamesSavedData extends SavedData {
 	}
 
 	public List<UUID> getTributeIds() {
-		return List.copyOf(tributeIds);
+		return tributeIdsSnapshot;
 	}
 
 	public List<BlockPos> getChestPositions() {
-		return List.copyOf(chestPositions);
+		return chestPositionsSnapshot;
+	}
+
+	private void refreshSnapshots() {
+		tributeIdsSnapshot = List.copyOf(tributeIds);
+		chestPositionsSnapshot = List.copyOf(chestPositions);
 	}
 
 	public boolean isTributeDead(UUID id) {
@@ -210,6 +218,7 @@ public final class GamesSavedData extends SavedData {
 		this.deadTributeIds.clear();
 		this.chestPositions.clear();
 		this.chestPositions.addAll(chestPositions);
+		refreshSnapshots();
 		this.nextFlareTick = 0L;
 		this.lastCountdownSecond = Integer.MIN_VALUE;
 		this.actionBarTicker = 0;
@@ -218,6 +227,7 @@ public final class GamesSavedData extends SavedData {
 
 	public void addTribute(UUID tributeId) {
 		this.tributeIds.add(tributeId);
+		refreshSnapshots();
 		setDirty();
 	}
 
@@ -246,6 +256,7 @@ public final class GamesSavedData extends SavedData {
 		this.tributeIds.clear();
 		this.deadTributeIds.clear();
 		this.chestPositions.clear();
+		refreshSnapshots();
 		this.nextFlareTick = 0L;
 		this.lastCountdownSecond = Integer.MIN_VALUE;
 		this.actionBarTicker = 0;
@@ -319,6 +330,7 @@ public final class GamesSavedData extends SavedData {
 		for (long packed : tag.getLongArray("Chests")) {
 			data.chestPositions.add(BlockPos.of(packed));
 		}
+		data.refreshSnapshots();
 		data.nextFlareTick = tag.getLong("NextFlareTick");
 		data.lastCountdownSecond = Integer.MIN_VALUE;
 		data.actionBarTicker = 0;

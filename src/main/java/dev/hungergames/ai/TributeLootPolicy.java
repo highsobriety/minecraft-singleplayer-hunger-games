@@ -54,7 +54,7 @@ public final class TributeLootPolicy {
 				return false;
 			}
 		}
-		return needsLoot(false, false, false);
+		return !(hasBow && hasArrows);
 	}
 
 	/** Priority of a chest stack for this tribute. 0 means the tribute leaves it in the chest. */

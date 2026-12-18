@@ -19,6 +19,7 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Checks that the AI roam bounds and natural-land additions cover the whole big arena. */
@@ -241,13 +242,27 @@ class ArenaSpreadTest {
 	@Test
 	void roamRadiusIsSavedAndOldSavesGetADefault() {
 		GamesSavedData data = new GamesSavedData();
-		data.begin(UUID.randomUUID(), BlockPos.ZERO, 100L, List.of(), List.of());
+		UUID firstId = UUID.randomUUID();
+		BlockPos chest = new BlockPos(4, 64, -3);
+		data.begin(firstId, BlockPos.ZERO, 100L, List.of(firstId), List.of(chest));
+		assertSame(data.getTributeIds(), data.getTributeIds(),
+				"the roster snapshot is cached between calls");
+		assertEquals(List.of(firstId), data.getTributeIds());
+		assertEquals(List.of(chest), data.getChestPositions());
+		UUID secondId = UUID.randomUUID();
+		data.addTribute(secondId);
+		assertEquals(List.of(firstId, secondId), data.getTributeIds(),
+				"adding a tribute refreshes the roster snapshot");
 		data.setArenaRadius(MatchSettings.MEDIUM_ARENA_RADIUS);
 		data.setRoamRadius(288);
 		CompoundTag saved = data.save(new CompoundTag(), null);
 		GamesSavedData loaded = GamesSavedData.load(saved, null);
 		assertEquals(288, loaded.getRoamRadius());
 		assertEquals(MatchSettings.MEDIUM_ARENA_RADIUS, loaded.getArenaRadius());
+		assertEquals(List.of(firstId, secondId), loaded.getTributeIds(),
+				"loaded saves rebuild the roster snapshot");
+		assertEquals(List.of(chest), loaded.getChestPositions(),
+				"loaded saves rebuild the chest snapshot");
 
 		saved.remove("RoamRadius");
 		GamesSavedData oldSave = GamesSavedData.load(saved, null);

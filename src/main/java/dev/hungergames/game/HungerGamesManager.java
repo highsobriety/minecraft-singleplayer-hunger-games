@@ -35,7 +35,6 @@ import net.minecraft.world.phys.Vec3;
 
 import org.jetbrains.annotations.Nullable;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -305,9 +304,8 @@ public final class HungerGamesManager {
 		BlockPos center = data.getCenter();
 		overworld.playSound(null, center.getX() + 0.5D, center.getY() + 3.0D, center.getZ() + 0.5D,
 				SoundEvents.BELL_BLOCK, SoundSource.NEUTRAL, 8.0F, 0.7F);
-		List<UUID> tributeIds = data.getTributeIds();
-		for (TributeEntity tribute : loadedTributes(overworld)) {
-			if (tributeIds.contains(tribute.getUUID())) {
+		for (TributeEntity tribute : matchTributes(overworld, data.getTributeIds())) {
+			if (tribute.isAlive()) {
 				tribute.beginHunting();
 			}
 		}
@@ -340,9 +338,8 @@ public final class HungerGamesManager {
 
 		// Periodic maintenance: release any tribute that loaded late and still waits in COUNTDOWN.
 		if (data.getActionBarTicker() % 20 == 0) {
-			List<UUID> tributeIds = data.getTributeIds();
-			for (TributeEntity tribute : loadedTributes(overworld)) {
-				if (tributeIds.contains(tribute.getUUID()) && tribute.getTributeState() == TributeState.COUNTDOWN) {
+			for (TributeEntity tribute : matchTributes(overworld, data.getTributeIds())) {
+				if (tribute.getTributeState() == TributeState.COUNTDOWN) {
 					tribute.beginHunting();
 				}
 			}
@@ -387,10 +384,8 @@ public final class HungerGamesManager {
 	}
 
 	private static void launchFlares(ServerLevel overworld, GamesSavedData data) {
-		List<UUID> tributeIds = data.getTributeIds();
-		for (TributeEntity tribute : loadedTributes(overworld)) {
-			UUID id = tribute.getUUID();
-			if (tributeIds.contains(id) && !data.isTributeDead(id) && tribute.isAlive()) {
+		for (TributeEntity tribute : matchTributes(overworld, data.getTributeIds())) {
+			if (!data.isTributeDead(tribute.getUUID()) && tribute.isAlive()) {
 				EndgameFlares.launchFrom(overworld, tribute);
 			}
 		}
@@ -482,13 +477,10 @@ public final class HungerGamesManager {
 
 	/** Living match tributes in platform order, loaded in the Overworld. */
 	private static List<TributeEntity> aliveMatchTributes(ServerLevel overworld, GamesSavedData data) {
-		Map<UUID, TributeEntity> byId = new HashMap<>();
-		for (TributeEntity tribute : loadedTributes(overworld)) {
-			byId.put(tribute.getUUID(), tribute);
-		}
-		List<TributeEntity> alive = new ArrayList<>();
-		for (UUID id : data.getTributeIds()) {
-			TributeEntity tribute = byId.get(id);
+		List<UUID> ids = data.getTributeIds();
+		List<TributeEntity> alive = new ArrayList<>(ids.size());
+		for (UUID id : ids) {
+			TributeEntity tribute = loadedMatchTribute(overworld, id);
 			if (tribute != null && tribute.isAlive() && !data.isTributeDead(id)) {
 				alive.add(tribute);
 			}
@@ -637,9 +629,8 @@ public final class HungerGamesManager {
 
 	@Nullable
 	private static String lastSurvivorName(ServerLevel overworld, GamesSavedData data) {
-		List<UUID> tributeIds = data.getTributeIds();
-		for (TributeEntity tribute : loadedTributes(overworld)) {
-			if (tributeIds.contains(tribute.getUUID()) && !data.isTributeDead(tribute.getUUID()) && tribute.isAlive()) {
+		for (TributeEntity tribute : matchTributes(overworld, data.getTributeIds())) {
+			if (!data.isTributeDead(tribute.getUUID()) && tribute.isAlive()) {
 				return tribute.getDisplayName().getString();
 			}
 		}
@@ -647,9 +638,8 @@ public final class HungerGamesManager {
 	}
 
 	private static void discardRemainingTributes(ServerLevel overworld, GamesSavedData data) {
-		List<UUID> tributeIds = data.getTributeIds();
-		for (TributeEntity tribute : loadedTributes(overworld)) {
-			if (tributeIds.contains(tribute.getUUID()) && tribute.isAlive()) {
+		for (TributeEntity tribute : matchTributes(overworld, data.getTributeIds())) {
+			if (tribute.isAlive()) {
 				tribute.discard();
 			}
 		}
@@ -758,6 +748,23 @@ public final class HungerGamesManager {
 	private static ServerPlayer resolvePlayer(MinecraftServer server, GamesSavedData data) {
 		UUID playerId = data.getPlayerId();
 		return playerId == null ? null : server.getPlayerList().getPlayer(playerId);
+	}
+
+	@Nullable
+	private static TributeEntity loadedMatchTribute(ServerLevel level, UUID id) {
+		return level.getEntity(id) instanceof TributeEntity tribute ? tribute : null;
+	}
+
+	/** Loaded match tributes in roster order, looked up by id instead of scanning every entity. */
+	private static List<TributeEntity> matchTributes(ServerLevel level, List<UUID> ids) {
+		List<TributeEntity> result = new ArrayList<>(ids.size());
+		for (UUID id : ids) {
+			TributeEntity tribute = loadedMatchTribute(level, id);
+			if (tribute != null) {
+				result.add(tribute);
+			}
+		}
+		return result;
 	}
 
 	private static List<TributeEntity> loadedTributes(ServerLevel level) {

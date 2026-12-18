@@ -506,7 +506,7 @@ public class TributeEntity extends PathfinderMob {
 					setDeltaMovement(dx / horizontal * speed, vy, dz / horizontal * speed);
 					// Refresh the move control target each tick so the tribute turns toward the target.
 					getMoveControl().setWantedPosition(lakeSwimTarget.x, lakeSwimTarget.y, lakeSwimTarget.z, 1.0D);
-									} else if (isInWater() && !this.swimTargetInWater && horizontal > 1.0E-4D) {
+				} else if (isInWater() && !this.swimTargetInWater && horizontal > 1.0E-4D) {
 						// Target is a shore, spoke or platform: keep pushing toward it and hop
 						// out of the water instead of stopping just under the landing point.
 						Vec3 delta = getDeltaMovement();

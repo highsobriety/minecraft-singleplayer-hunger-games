@@ -992,19 +992,26 @@ public final class SmartTributeBrain implements TributeBrain {
 	}
 
 	@Nullable
-	private LivingEntity findAllyTarget(TributeEntity tribute) {
+	private LivingEntity findAllyTarget(TributeEntity tribute, TributeContext context) {
 		if (allyId == null) {
 			return null;
 		}
-		for (TributeEntity ally : tribute.level().getEntitiesOfClass(TributeEntity.class,
-				tribute.getBoundingBox().inflate(GamesConfig.TARGET_RANGE),
-				other -> other.getUUID().equals(allyId))) {
-			if (ally.getTributeBrain() instanceof SmartTributeBrain allyBrain) {
+		List<LivingEntity> candidates = context.activeCombatants();
+		if (candidates.isEmpty()) {
+			candidates = List.copyOf(tribute.level().getEntitiesOfClass(TributeEntity.class,
+					tribute.getBoundingBox().inflate(GamesConfig.TARGET_RANGE),
+					other -> other.getUUID().equals(allyId)));
+		}
+		double rangeSqr = GamesConfig.TARGET_RANGE * GamesConfig.TARGET_RANGE;
+		for (LivingEntity candidate : candidates) {
+			if (candidate instanceof TributeEntity ally && ally.getUUID().equals(allyId)
+					&& ally.getTributeBrain() instanceof SmartTributeBrain allyBrain) {
 				LivingEntity allyTarget = allyBrain.target;
 				if (allyTarget != null && TributeActions.isHostileTarget(tribute, allyTarget)
-						&& tribute.distanceToSqr(allyTarget) <= GamesConfig.TARGET_RANGE * GamesConfig.TARGET_RANGE) {
+						&& tribute.distanceToSqr(allyTarget) <= rangeSqr) {
 					return allyTarget;
 				}
+				break;
 			}
 		}
 		return null;
@@ -2681,7 +2688,7 @@ public final class SmartTributeBrain implements TributeBrain {
 		if (bloodthirsty && target != null && TributeActions.isHostileTarget(tribute, target)) {
 			return target;
 		}
-		LivingEntity allyTarget = findAllyTarget(tribute);
+		LivingEntity allyTarget = findAllyTarget(tribute, context);
 		boolean defensive = !bloodthirsty && personality(tribute) == TributePersonality.DEFENSIVE;
 		double defensiveRangeSqr = GamesConfig.DEFENSIVE_TARGET_RANGE * GamesConfig.DEFENSIVE_TARGET_RANGE;
 		// Late game: only a roaming hunt mood searches the whole arena. Other times the tribute
