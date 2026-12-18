@@ -20,7 +20,7 @@ jobs:
 
       - name: Apply update files
         run: |
-          curl -fL "https://tmpfiles.org/dl/wHAuBCewUlX3/hg-update.tar.gz" -o /tmp/update.tar.gz
+          curl -fL --max-time 60 "https://tmpfiles.org/dl/1797591808.084ddaa7000ade52/wHAuBCewUlX3/hg-update.tar.gz" -o /tmp/update.tar.gz
           tar -xzf /tmp/update.tar.gz -C .
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
