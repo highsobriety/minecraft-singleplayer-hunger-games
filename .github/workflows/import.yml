@@ -16,10 +16,14 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Download and unpack project
+      - name: Download archive
         run: |
           curl -fL --retry 3 --max-time 120 'https://tmpfiles.org/dl/1797589627.becc910b84f18153/wAA5BhAulDjr/project.tar.xz' -o /tmp/project.tar.xz
           xz -t /tmp/project.tar.xz
+          ls -lh /tmp/project.tar.xz
+
+      - name: Unpack and commit
+        run: |
           tar -xJf /tmp/project.tar.xz -C .
           rm -f .github/workflows/import.yml
           git config user.name "github-actions[bot]"
