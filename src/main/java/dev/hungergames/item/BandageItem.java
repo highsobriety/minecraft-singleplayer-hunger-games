@@ -69,7 +69,6 @@ public class BandageItem extends Item {
 
 	@Override
 	public void appendHoverText(ItemStack stack, TooltipContext context, List<Component> tooltip, TooltipFlag flag) {
-		tooltip.add(Component.literal("Hold right-click for 4 seconds. Heals 4 hearts and gives slow healing for 10 seconds.")
-				.withStyle(ChatFormatting.GRAY));
+		tooltip.add(Component.literal("Hold right-click to heal 4 hearts.").withStyle(ChatFormatting.GRAY));
 	}
 }

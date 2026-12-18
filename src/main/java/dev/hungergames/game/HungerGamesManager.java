@@ -141,7 +141,7 @@ public final class HungerGamesManager {
 			float yaw = ArenaLayout.platformYawTowardCenter(settings, platform);
 			TributeEntity tribute = new TributeEntity(ModEntities.TRIBUTE, level);
 			tribute.moveTo(standPos.x, standPos.y, standPos.z, yaw, 0.0F);
-			tribute.initializeTribute(platform, standPos, yaw);
+			tribute.initializeTribute(platform, settings.hungerGamesNames(), standPos, yaw);
 			if (level.addFreshEntity(tribute)) {
 				tributeIds.add(tribute.getUUID());
 			}

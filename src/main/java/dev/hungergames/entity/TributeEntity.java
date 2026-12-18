@@ -127,9 +127,21 @@ public class TributeEntity extends PathfinderMob {
 	 * @param homeYaw   yaw facing the Cornucopia
 	 */
 	public void initializeTribute(int skinIndex, Vec3 home, float homeYaw) {
+		initializeTribute(skinIndex, false, home, homeYaw);
+	}
+
+	/**
+	 * Configures this tribute after spawning with a name preset.
+	 *
+	 * @param skinIndex        0..22 selects the skin texture and name color
+	 * @param hungerGamesNames true to use the 74th Hunger Games names, false for the default names
+	 * @param home             exact stand position on the starting platform
+	 * @param homeYaw          yaw facing the Cornucopia
+	 */
+	public void initializeTribute(int skinIndex, boolean hungerGamesNames, Vec3 home, float homeYaw) {
 		this.entityData.set(DATA_SKIN_INDEX, skinIndex);
 		int nameIndex = Math.max(0, skinIndex - 1);
-		Component name = Component.literal(GamesConfig.nameForTribute(nameIndex))
+		Component name = Component.literal(GamesConfig.nameForTribute(nameIndex, hungerGamesNames))
 				.withStyle(GamesConfig.colorForTribute(nameIndex));
 		this.setCustomName(name);
 		this.setCustomNameVisible(true);

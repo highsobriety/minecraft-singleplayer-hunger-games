@@ -672,6 +672,17 @@ public final class GamesConfig {
 			"Quill", "Rook", "Sable", "Thorn", "Uma", "Vale", "Wren"
 	};
 
+	/**
+	 * Tribute names for the 74th Hunger Games preset. The named tributes from the 74th Games come
+	 * first, then the tributes the book does not name are labeled by district and gender.
+	 */
+	public static final String[] HUNGER_GAMES_TRIBUTE_NAMES = {
+			"Katniss Everdeen", "Peeta Mellark", "Rue", "Thresh", "Cato", "Clove", "Marvel", "Glimmer",
+			"Foxface", "District 3 Girl", "District 3 Boy", "District 4 Girl", "District 4 Boy",
+			"District 5 Boy", "District 6 Girl", "District 6 Boy", "District 7 Girl", "District 7 Boy",
+			"District 8 Girl", "District 8 Boy", "District 9 Girl", "District 9 Boy", "District 10 Girl"
+	};
+
 	private static final ChatFormatting[] TRIBUTE_COLOR_PALETTE = {
 			ChatFormatting.AQUA, ChatFormatting.RED, ChatFormatting.GOLD, ChatFormatting.GREEN,
 			ChatFormatting.LIGHT_PURPLE, ChatFormatting.YELLOW, ChatFormatting.BLUE, ChatFormatting.DARK_AQUA,
@@ -683,7 +694,12 @@ public final class GamesConfig {
 	}
 
 	public static String nameForTribute(int nameIndex) {
-		return TRIBUTE_NAMES[Math.floorMod(nameIndex, TRIBUTE_NAMES.length)];
+		return nameForTribute(nameIndex, false);
+	}
+
+	public static String nameForTribute(int nameIndex, boolean hungerGamesNames) {
+		String[] names = hungerGamesNames ? HUNGER_GAMES_TRIBUTE_NAMES : TRIBUTE_NAMES;
+		return names[Math.floorMod(nameIndex, names.length)];
 	}
 
 	// ---------------------------------------------------------------------

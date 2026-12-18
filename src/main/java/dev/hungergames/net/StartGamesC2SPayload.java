@@ -13,18 +13,34 @@ import net.minecraft.resources.ResourceLocation;
  * The server ignores the client's position and builds around the player's own position.
  */
 public record StartGamesC2SPayload(int arenaRadius, int countdownSeconds, int tributeCount, int chestCount,
-		boolean structures, boolean spectator) implements CustomPacketPayload {
+		boolean structures, boolean spectator, boolean hungerGamesNames) implements CustomPacketPayload {
 	public static final CustomPacketPayload.Type<StartGamesC2SPayload> TYPE =
 			new CustomPacketPayload.Type<>(ResourceLocation.fromNamespaceAndPath(HungerGamesMod.MOD_ID, "start_games"));
 
-	public static final StreamCodec<RegistryFriendlyByteBuf, StartGamesC2SPayload> CODEC = StreamCodec.composite(
-			ByteBufCodecs.VAR_INT, StartGamesC2SPayload::arenaRadius,
-			ByteBufCodecs.VAR_INT, StartGamesC2SPayload::countdownSeconds,
-			ByteBufCodecs.VAR_INT, StartGamesC2SPayload::tributeCount,
-			ByteBufCodecs.VAR_INT, StartGamesC2SPayload::chestCount,
-			ByteBufCodecs.BOOL, StartGamesC2SPayload::structures,
-			ByteBufCodecs.BOOL, StartGamesC2SPayload::spectator,
-			StartGamesC2SPayload::new);
+	public static final StreamCodec<RegistryFriendlyByteBuf, StartGamesC2SPayload> CODEC = StreamCodec.of(
+			(buf, payload) -> {
+				buf.writeVarInt(payload.arenaRadius());
+				buf.writeVarInt(payload.countdownSeconds());
+				buf.writeVarInt(payload.tributeCount());
+				buf.writeVarInt(payload.chestCount());
+				buf.writeBoolean(payload.structures());
+				buf.writeBoolean(payload.spectator());
+				buf.writeBoolean(payload.hungerGamesNames());
+			},
+			buf -> new StartGamesC2SPayload(
+					buf.readVarInt(),
+					buf.readVarInt(),
+					buf.readVarInt(),
+					buf.readVarInt(),
+					buf.readBoolean(),
+					buf.readBoolean(),
+					buf.readBoolean()));
+
+	/** Older callers without a name preset use the default tribute names. */
+	public StartGamesC2SPayload(int arenaRadius, int countdownSeconds, int tributeCount, int chestCount,
+			boolean structures, boolean spectator) {
+		this(arenaRadius, countdownSeconds, tributeCount, chestCount, structures, spectator, false);
+	}
 
 	@Override
 	public CustomPacketPayload.Type<? extends CustomPacketPayload> type() {
@@ -33,6 +49,7 @@ public record StartGamesC2SPayload(int arenaRadius, int countdownSeconds, int tr
 
 	/** Converts to match settings. Values are clamped to safe limits. */
 	public MatchSettings toSettings() {
-		return new MatchSettings(arenaRadius, countdownSeconds, tributeCount, chestCount, structures, spectator);
+		return new MatchSettings(arenaRadius, countdownSeconds, tributeCount, chestCount, structures, spectator,
+				hungerGamesNames);
 	}
 }

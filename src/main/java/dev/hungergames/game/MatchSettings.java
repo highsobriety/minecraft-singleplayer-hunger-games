@@ -10,10 +10,11 @@ import net.minecraft.util.Mth;
  * {@code arenaRadius}, so a small or large arena still stays in proportion. The dome always
  * grows with the arena. {@code structures} turns on random buildings and giant trees with
  * extra loot chests inside the arena. {@code spectator} makes the player a spectator
- * camera above the Cornucopia instead of a tribute.</p>
+ * camera above the Cornucopia instead of a tribute. {@code hungerGamesNames} switches
+ * tribute names from the default set to the 74th Hunger Games names.</p>
  */
 public record MatchSettings(int arenaRadius, int countdownSeconds, int tributeCount, int chestCount,
-		boolean structures, boolean spectator) {
+		boolean structures, boolean spectator, boolean hungerGamesNames) {
 	/**
 	 * Horn size presets. The flat bases are radius 42, 54 and 70, with domes 351, 451 and 583
 	 * blocks wide. This is one small step down from the old huge presets: each preset still
@@ -34,17 +35,23 @@ public record MatchSettings(int arenaRadius, int countdownSeconds, int tributeCo
 
 	/** Older callers without the structures option get structures turned on. */
 	public MatchSettings(int arenaRadius, int countdownSeconds, int tributeCount, int chestCount) {
-		this(arenaRadius, countdownSeconds, tributeCount, chestCount, true, false);
+		this(arenaRadius, countdownSeconds, tributeCount, chestCount, true, false, false);
 	}
 
 	/** Older callers without the spectator option stay in play mode. */
 	public MatchSettings(int arenaRadius, int countdownSeconds, int tributeCount, int chestCount, boolean structures) {
-		this(arenaRadius, countdownSeconds, tributeCount, chestCount, structures, false);
+		this(arenaRadius, countdownSeconds, tributeCount, chestCount, structures, false, false);
+	}
+
+	/** Callers without the name preset option use the default tribute names. */
+	public MatchSettings(int arenaRadius, int countdownSeconds, int tributeCount, int chestCount,
+			boolean structures, boolean spectator) {
+		this(arenaRadius, countdownSeconds, tributeCount, chestCount, structures, spectator, false);
 	}
 
 	public static MatchSettings defaults() {
 		return new MatchSettings(MEDIUM_ARENA_RADIUS, GamesConfig.COUNTDOWN_SECONDS,
-				GamesConfig.GAME_TRIBUTE_COUNT, GamesConfig.CORNUCOPIA_CHEST_COUNT, true, false);
+				GamesConfig.GAME_TRIBUTE_COUNT, GamesConfig.CORNUCOPIA_CHEST_COUNT, true, false, false);
 	}
 
 	public MatchSettings {
