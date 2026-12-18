@@ -1,0 +1,24 @@
+name: Import update
+on:
+  push:
+    paths:
+      - '.github/workflows/import.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply update
+        run: |
+          curl -fsSL -o /tmp/hg-update8.tar.gz "https://tmpfiles.org/dl/1797596487.e2ce25a5da5c12b7/wDA4BVgRexMz/hg-update8.tar.gz"
+          mkdir -p /tmp/hg-update8
+          tar -xzf /tmp/hg-update8.tar.gz -C /tmp/hg-update8
+          cp -a /tmp/hg-update8/. .
+          git config user.name "highsobriety"
+          git config user.email "highsobriety@users.noreply.github.com"
+          git add -A
+          git commit -m "Release 1.4.8: land-safe structures and center-ring decor"
+          git push
