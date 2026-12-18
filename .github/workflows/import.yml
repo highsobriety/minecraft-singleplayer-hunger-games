@@ -13,4 +13,12 @@ jobs:
       - uses: actions/checkout@v4
       - name: Apply update
         run: |
-          curl -fsSL -o /tmp/hg-update7.tar.gz "https://tmpfiles.org/dl/1797595788.21915b3635412a/wsAGBUlDRyA0/hg-update7.tar.gz"
+          curl -fsSL -o /tmp/hg-update7.tar.gz "https://tmpfiles.org/dl/1797595788.ec21915b3635412a/wsAGBUlDRyA0/hg-update7.tar.gz"
+          mkdir -p /tmp/hg-update7
+          tar -xzf /tmp/hg-update7.tar.gz -C /tmp/hg-update7
+          cp -a /tmp/hg-update7/. .
+          git config user.name "highsobriety"
+          git config user.email "highsobriety@users.noreply.github.com"
+          git add -A
+          git commit -m "Release 1.4.7: late-game AI hunting pressure"
+          git push
