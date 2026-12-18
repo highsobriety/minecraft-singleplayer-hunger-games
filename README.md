@@ -27,7 +27,7 @@ A singleplayer Hunger Games mod for Minecraft Java Edition **1.21.1** on **Fabri
 | Java | **Java 21** | Required by Minecraft 1.21.1 and Fabric. Prism Launcher usually selects or downloads it for you. |
 | Fabric Loader | **0.16.0 or newer** | Built and tested with **0.20.1**; latest 0.16+ loader is fine. |
 | Fabric API | **`0.116.19+1.21.1`** | Required dependency. Use the build for Minecraft 1.21.1. |
-| Minecraft Singleplayer Hunger Games | **1.4.9** | File: **`hungergames-1.4.9.jar`**. Download it from the [Releases tab](https://github.com/highsobriety/minecraft-singleplayer-hunger-games/releases/latest). |
+| Minecraft Singleplayer Hunger Games | **1.4.10** | File: **`hungergames-1.4.10.jar`**. Download it from the [Releases tab](https://github.com/highsobriety/minecraft-singleplayer-hunger-games/releases/latest). |
 | Launcher | **[Prism Launcher](https://prismlauncher.org/) recommended** | Free and open source. Handles Minecraft, Fabric, Java, and mods in one place. |
 | Operating system | Windows, macOS or Linux | Any system that runs Minecraft Java 1.21.1. |
 
@@ -37,9 +37,9 @@ For modders: the project uses Mojang official mappings, Fabric Loom `1.14.10` (`
 
 1. Download and install **Prism Launcher** from <https://prismlauncher.org/>. Open it and sign in with your Microsoft account.
 2. Click **Add Instance**. Name it `Hunger Games`. Select Minecraft version **1.21.1**. In the Mod Loader section choose **Fabric**, with loader **0.20.1** (or any 0.16.0+ loader). Click **OK**.
-3. Right-click the new instance and choose **Edit**, then open the **Mods** tab. Click **Download mods**, search for **Fabric API**, pick version **`0.116.19+1.21.1`**, and click **Review and Download**.
-4. Download **`hungergames-1.4.9.jar`** from the [Releases tab](https://github.com/highsobriety/minecraft-singleplayer-hunger-games/releases/latest). In the Prism Mods tab click **Add file** (or **Add jar**) and select the downloaded mod JAR.
-5. Check that both **Fabric API** and **Hunger Games** are enabled in the Mods list. In **Settings → Java**, make sure Java 21 is selected; Prism Launcher can download Java 21 for you if needed.
+3. Download **Fabric API `0.116.19+1.21.1`** from the Fabric website: <https://fabricmc.net/develop/> (Fabric API is not in Prism Launcher's own mod list, so you must get it from the Fabric website). Drag the Fabric API JAR file into the Prism Launcher window. Prism asks which instance to add it to. Choose your `Hunger Games` instance, and Prism puts the JAR in that instance's `mods` folder for you.
+4. Download **`hungergames-1.4.10.jar`** from the [Releases tab](https://github.com/highsobriety/minecraft-singleplayer-hunger-games/releases/latest). Drag the Hunger Games JAR file into the Prism Launcher window. When Prism asks which instance to add it to, choose your `Hunger Games` instance. Prism puts the JAR in the instance for you.
+5. Check that both **Fabric API** and **Hunger Games** are enabled in the instance's Mods list. In **Settings → Java**, make sure Java 21 is selected; Prism Launcher can download Java 21 for you if needed. Everything else, such as Minecraft, Fabric Loader and Java, can be set up inside Prism Launcher.
 6. Close the edit window and click **Launch**. Create or open a singleplayer world, get the Hunger Games Horn, and right-click to start.
 7. With 4 GB or more memory free, give the instance a little extra RAM in Prism's Java settings. Large arenas generate many chunks and can pause for a while on the first build.
 
@@ -48,7 +48,7 @@ For modders: the project uses Mojang official mappings, Fabric Loom `1.14.10` (`
 1. Install **Java 21**.
 2. Install **Minecraft Java Edition 1.21.1** with the official launcher and run it once so the game files exist.
 3. Install **Fabric Loader** for 1.21.1 from the Fabric installer at <https://fabricmc.net/use/installer/>.
-4. Download **Fabric API `0.116.19+1.21.1`** from Modrinth or CurseForge, and download **`hungergames-1.4.9.jar`** from the [Releases tab](https://github.com/highsobriety/minecraft-singleplayer-hunger-games/releases/latest).
+4. Download **Fabric API `0.116.19+1.21.1`** from the Fabric website (<https://fabricmc.net/develop/>), and download **`hungergames-1.4.10.jar`** from the [Releases tab](https://github.com/highsobriety/minecraft-singleplayer-hunger-games/releases/latest).
 5. Put both JAR files in your Minecraft `mods` folder:
    - Windows: `%appdata%\.minecraft\mods`
    - macOS: `~/Library/Application Support/minecraft/mods`
@@ -70,14 +70,14 @@ The unit tests in `src/test/java` check the smart brain rules for bow back-away,
 On Windows use `gradlew.bat build`. The mod JAR is written to:
 
 ```
-build/libs/hungergames-1.4.9.jar
+build/libs/hungergames-1.4.10.jar
 ```
 
-`hungergames-1.4.9-sources.jar` is written next to it. `./gradlew runClient` starts a development client with the mod and Fabric API loaded. You need JDK 21 for the build.
+`hungergames-1.4.10-sources.jar` is written next to it. `./gradlew runClient` starts a development client with the mod and Fabric API loaded. You need JDK 21 for the build.
 
 ## Troubleshooting
 
-- **The game crashes on launch or the mod is missing:** check that Minecraft is **1.21.1**, Java is **21**, Fabric Loader is **0.16.0+**, and **Fabric API `0.116.19+1.21.1`** is in the same `mods` folder as `hungergames-1.4.9.jar`.
+- **The game crashes on launch or the mod is missing:** check that Minecraft is **1.21.1**, Java is **21**, Fabric Loader is **0.16.0+**, and **Fabric API `0.116.19+1.21.1`** is in the same `mods` folder as `hungergames-1.4.10.jar`.
 - **The game is slow or freezes after pressing Start Games:** arena building runs on the server thread. A Large arena can take a while on the first build in a new area. Wait for the countdown to appear; later builds in the same area are faster.
 - **I cannot break the dome after a match:** in survival, use a diamond or netherite pickaxe, or switch to creative mode. During a match, only creative players can break the dome.
 - **A match got stuck:** run `/hungergames stop`.
@@ -313,6 +313,8 @@ After adding the spectator tribute UI and moving the red locator flares to 5 to 
 After adding late-game pressure and hunting, `./gradlew test build` passed all 66 unit tests and built `hungergames-1.4.7.jar`. The existing smart brain tests now also check the late-game pressure scale, hunting range start, faster scan interval, lower flee/team/chase give-up chances, zero fleeing and duel breaks at 4 or fewer combatants, smaller duel break chance and higher bloodthirst chance in the late game. The new hunting behavior, timings and fight outcomes were **not** run or viewed in a real Minecraft client; only the build and unit tests were checked.
 
 After fixing structure placement and adding the patterned center-ring decor, `./gradlew test build` passed all 66 unit tests and built `hungergames-1.4.8.jar`. The existing arena tests now also check the structure site height-spread limits and filled foundation depth, the biome and center-style feature lists (cacti and dry ruins in desert and badlands, bushes/flowers/ruins in temperate, and pedestals, stones, hedges, camp logs, ruins, crystals and mushrooms for the matching styles), and the ring slot count. The actual structure pads, floating check, natural look, cacti, bushes, flowers and ruin layouts were **not** viewed in a real Minecraft client; only the build and unit tests were checked.
+
+After updating the Prism Launcher install steps in the README (download Fabric API from the Fabric website, drag the Fabric API JAR and the Hunger Games JAR into the Prism Launcher window, choose the instance when Prism asks, then launch), `./gradlew test build` passed all 66 unit tests and built `hungergames-1.4.10.jar`. This was a documentation change only; the Prism drag-and-drop steps were **not** tried in Prism Launcher, and only the README text, build and unit tests were checked.
 
 After shifting the preset sizes and dome down one small step, `./gradlew test build` passed all 66 unit tests and built `hungergames-1.4.9.jar`. The arena test now checks the new preset bases (radius 42, 54 and 70; widths 85, 109 and 141), the new dome widths (351, 451 and 583), that each preset is smaller than the old huge size while still big, and that the existing platform spacing, forest ring, structure ring and flat-area share still fit. The new sizes and how the arenas look in a real game were **not** viewed in a real Minecraft client; only the build and unit tests were checked.
 
