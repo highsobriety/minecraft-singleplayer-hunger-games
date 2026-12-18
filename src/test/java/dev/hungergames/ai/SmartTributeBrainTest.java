@@ -236,6 +236,23 @@ class SmartTributeBrainTest {
 	}
 
 	@Test
+	void tributesSometimesTurnBloodthirstyForTheKill() {
+		double healthyChance = SmartTributeBrain.bloodthirstChance(20.0F, 20.0F);
+		double woundedChance = SmartTributeBrain.bloodthirstChance(5.0F, 20.0F);
+		assertTrue(healthyChance > 0.0D && healthyChance < 0.5D,
+				"bloodthirst should be an occasional event");
+		assertTrue(woundedChance > healthyChance,
+				"a badly hurt target makes a killing rush more likely");
+		assertTrue(SmartTributeBrain.shouldBecomeBloodthirsty(20.0F, 20.0F, healthyChance - 0.001D));
+		assertFalse(SmartTributeBrain.shouldBecomeBloodthirsty(20.0F, 20.0F, healthyChance));
+		assertTrue(GamesConfig.BLOODTHIRSTY_MIN_TICKS > 0
+					&& GamesConfig.BLOODTHIRSTY_MAX_TICKS > GamesConfig.BLOODTHIRSTY_MIN_TICKS,
+				"a killing rush should last for a short positive time");
+		assertTrue(GamesConfig.BLOODTHIRSTY_COOLDOWN_TICKS > 0,
+				"a tribute should rest before another killing rush");
+	}
+
+	@Test
 	void tributeSpeedIsNormalWalkAndRun() {
 		assertTrue(GamesConfig.TRIBUTE_MOVEMENT_SPEED <= 0.26D,
 				"tributes should move at normal mob speed, was " + GamesConfig.TRIBUTE_MOVEMENT_SPEED);

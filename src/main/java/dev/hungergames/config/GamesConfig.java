@@ -293,13 +293,29 @@ public final class GamesConfig {
 	/** How long (ticks) traded damage counts toward the next break. */
 	public static final int DUEL_MEMORY_TICKS = 160;
 	/** Chance to start a break once the damage threshold is reached (0..1). */
-	public static final double DUEL_BREAK_CHANCE = 0.45;
+	public static final double DUEL_BREAK_CHANCE = 0.25;
 	/** Shortest duel break, in ticks. */
 	public static final int DUEL_BREAK_MIN_TICKS = 60;
 	/** Longest duel break, in ticks. */
 	public static final int DUEL_BREAK_MAX_TICKS = 140;
 	/** Distance each tribute tries to put between itself and its break partner (blocks). */
 	public static final double DUEL_BACK_OFF_DISTANCE = 8.0;
+
+	// Bloodthirst: sometimes a tribute stops backing off and goes straight for the kill.
+	/** Chance per bloodthirst roll to become bloodthirsty while fighting a target (0..1). */
+	public static final double BLOODTHIRSTY_CHANCE = 0.12;
+	/** Extra chance to become bloodthirsty when the target is badly hurt. */
+	public static final double BLOODTHIRSTY_WOUNDED_BONUS = 0.15;
+	/** Target health fraction at or below which the wounded bonus applies. */
+	public static final float BLOODTHIRSTY_WOUNDED_HEALTH_FRACTION = 0.5F;
+	/** Ticks between bloodthirst rolls while fighting a target. */
+	public static final int BLOODTHIRSTY_DECISION_INTERVAL_TICKS = 70;
+	/** Shortest bloodthirst, in ticks. */
+	public static final int BLOODTHIRSTY_MIN_TICKS = 100;
+	/** Longest bloodthirst, in ticks. */
+	public static final int BLOODTHIRSTY_MAX_TICKS = 200;
+	/** Ticks after a bloodthirst ends before a tribute can roll for one again. */
+	public static final int BLOODTHIRSTY_COOLDOWN_TICKS = 160;
 	/** When no other tribute is active, a tribute hunts the player up to this range (blocks). */
 	public static final double LAST_ENEMY_RANGE = 160.0;
 

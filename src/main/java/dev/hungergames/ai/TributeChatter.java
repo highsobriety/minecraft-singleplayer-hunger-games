@@ -44,6 +44,12 @@ public final class TributeChatter {
 			"You're hurt. I'm hurt. Let's step back.",
 			"Not yet. Let's both back off."
 	};
+	private static final String[] BLOODTHIRSTY_LINES = {
+			"Blood! I'm going for the kill!",
+			"No more running. You're done!",
+			"I can smell blood. You're finished!",
+			"Enough games. I'm ending this!"
+	};
 	private static final String[] FLEE_LINES = {
 			"I'm out of here!",
 			"This isn't a fair fight!",
@@ -145,6 +151,10 @@ public final class TributeChatter {
 
 	public static void duelBreak(TributeEntity tribute) {
 		say(tribute, pick(tribute, DUEL_BREAK_LINES), true, 1.0D);
+	}
+
+	public static void bloodthirsty(TributeEntity tribute) {
+		say(tribute, pick(tribute, BLOODTHIRSTY_LINES), true, 1.0D);
 	}
 
 	public static void flee(TributeEntity tribute) {

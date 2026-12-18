@@ -142,6 +142,13 @@ public final class SmartTributeBrain implements TributeBrain {
 	@Nullable
 	private Vec3 fleePoint;
 
+	// --- bloodthirst state ----------------------------------------------------------------
+	/** True while the tribute is in a killing rush and will not back off, flee or retreat. */
+	private boolean bloodthirsty;
+	private int bloodthirstyTicks;
+	private int bloodthirstyCooldown;
+	private int bloodthirstyDecisionCooldown;
+
 	// --- chasing state --------------------------------------------------------------------
 	@Nullable
 	private LivingEntity chaseTarget;
@@ -270,6 +277,21 @@ public final class SmartTributeBrain implements TributeBrain {
 				&& ratio <= GamesConfig.FLEE_OUTNUMBERED_HEALTH_FRACTION;
 	}
 
+	/** Chance to turn bloodthirsty in a fight. A badly hurt target raises the chance. */
+	public static double bloodthirstChance(float targetHealth, float targetMaxHealth) {
+		double chance = GamesConfig.BLOODTHIRSTY_CHANCE;
+		if (targetMaxHealth > 0.0F
+				&& targetHealth / targetMaxHealth <= GamesConfig.BLOODTHIRSTY_WOUNDED_HEALTH_FRACTION) {
+			chance += GamesConfig.BLOODTHIRSTY_WOUNDED_BONUS;
+		}
+		return Math.max(0.0D, Math.min(1.0D, chance));
+	}
+
+	/** Pure rule: true when the bloodthirst roll succeeds. */
+	public static boolean shouldBecomeBloodthirsty(float targetHealth, float targetMaxHealth, double roll) {
+		return roll < bloodthirstChance(targetHealth, targetMaxHealth);
+	}
+
 	/** Decides whether the tribute should use its bow or melee this tick. */
 	public static CombatMode chooseCombatMode(double dist, boolean hasBow, boolean holdingBow, boolean hasMelee) {
 		if (hasBow) {
@@ -354,6 +376,7 @@ public final class SmartTributeBrain implements TributeBrain {
 		}
 		if (to == TributeState.LOOTING) {
 			resetCombatState();
+			tribute.setBloodthirsty(false);
 			chestPos = null;
 			// Keep chests that could not be reached excluded when coming back from a fight,
 			// so a weaponless tribute does not loop on the same unreachable chest.
@@ -385,6 +408,7 @@ public final class SmartTributeBrain implements TributeBrain {
 			boolean wasInterrupted = lootInterrupted;
 			lootInterrupted = false;
 			resetCombatState();
+			tribute.setBloodthirsty(false);
 			// A weaponless tribute goes back to the chests quickly. An armed tribute waits longer.
 			lootSearchCooldown = TributeLootPolicy.needsLoot(tribute)
 					? GamesConfig.LOOT_SEARCH_UNARMED_DELAY_TICKS
@@ -415,6 +439,7 @@ public final class SmartTributeBrain implements TributeBrain {
 		} else if (to == TributeState.DEAD) {
 			lootInterrupted = false;
 			resetCombatState();
+			tribute.setBloodthirsty(false);
 			bloodbathRolled = false;
 			TributeFlees.remove(tribute);
 			allyId = null;
@@ -442,6 +467,10 @@ public final class SmartTributeBrain implements TributeBrain {
 		fleeCooldown = 0;
 		fleeRepathCooldown = 0;
 		fleePoint = null;
+		bloodthirsty = false;
+		bloodthirstyTicks = 0;
+		bloodthirstyCooldown = 0;
+		bloodthirstyDecisionCooldown = 0;
 		chaseTarget = null;
 		chaseTicksRemaining = 0;
 		chaseCheckCooldown = 0;
@@ -508,7 +537,9 @@ public final class SmartTributeBrain implements TributeBrain {
 			lootInterrupted = true;
 			tribute.setTributeState(TributeState.FIGHTING);
 		}
-		target = attacker;
+		if (!bloodthirsty || target == null || !TributeActions.isHostileTarget(tribute, target)) {
+			target = attacker;
+		}
 		targetScanCooldown = GamesConfig.TARGET_SCAN_INTERVAL_TICKS;
 	}
 
@@ -536,6 +567,18 @@ public final class SmartTributeBrain implements TributeBrain {
 		}
 		if (fleeCooldown > 0) {
 			fleeCooldown--;
+		}
+		if (bloodthirstyCooldown > 0) {
+			bloodthirstyCooldown--;
+		}
+		if (bloodthirstyDecisionCooldown > 0) {
+			bloodthirstyDecisionCooldown--;
+		}
+		if (bloodthirsty) {
+			bloodthirstyTicks--;
+			if (bloodthirstyTicks <= 0) {
+				stopBloodthirst(tribute);
+			}
 		}
 		if (chaseDecisionCooldown > 0) {
 			chaseDecisionCooldown--;
@@ -945,11 +988,11 @@ public final class SmartTributeBrain implements TributeBrain {
 			return;
 		}
 		// Some tributes choose to put distance between themselves and the Cornucopia first.
-		if (!outskirtMode && handleCenterVacate(tribute, context)) {
+		if (!bloodthirsty && !outskirtMode && handleCenterVacate(tribute, context)) {
 			return;
 		}
 		// Now and then a tribute or a team decides to take over an area, possibly the Cornucopia.
-		if (!retreating && !outskirtMode) {
+		if (!bloodthirsty && !retreating && !outskirtMode) {
 			maybeStartTerritory(tribute, context);
 		}
 		TributeTerritories.Territory territory = TributeTerritories.get(tribute);
@@ -970,6 +1013,11 @@ public final class SmartTributeBrain implements TributeBrain {
 			}
 		}
 
+		// Bloodthirsty tributes ignore their wounds and keep hunting for the kill.
+		if (target != null) {
+			maybeStartBloodthirst(tribute);
+		}
+
 		// Retreat to heal before taking the next fight tick.
 		if (updateRetreat(tribute)) {
 			return;
@@ -986,7 +1034,7 @@ public final class SmartTributeBrain implements TributeBrain {
 
 		// A territory holder guards its area and fights enemies that come inside it.
 		// An enemy right next to it is always engaged, even outside the claimed area.
-		if (territory != null && target != null
+		if (!bloodthirsty && territory != null && target != null
 				&& !territory.contains(target.position(), GamesConfig.TERRITORY_ENGAGE_MARGIN)
 				&& tribute.distanceToSqr(target) > GamesConfig.NEAR_ENEMY_RANGE * GamesConfig.NEAR_ENEMY_RANGE
 				&& !playerIsLastEnemy(tribute, context)) {
@@ -1044,12 +1092,59 @@ public final class SmartTributeBrain implements TributeBrain {
 		boolean hasMelee = GamesConfig.isMeleeWeapon(tribute.getMainHandItem())
 				|| tribute.findBestMeleeInPack() != null;
 
-		CombatMode mode = chooseCombatMode(dist, hasBow, holdingBow, hasMelee);
+		CombatMode mode = bloodthirsty && hasMelee
+				? CombatMode.MELEE
+				: chooseCombatMode(dist, hasBow, holdingBow, hasMelee);
 		if (mode == CombatMode.BOW_KITE) {
 			tickBowKite(tribute, target, dist, hasMelee);
 		} else {
 			tickMeleeAttack(tribute, target, dist, holdingBow);
 		}
+	}
+
+	/** Rolls for a bloodthirst rush while fighting a target, at most once per decision interval. */
+	private void maybeStartBloodthirst(TributeEntity tribute) {
+		if (bloodthirsty || bloodthirstyCooldown > 0 || bloodthirstyDecisionCooldown > 0
+				|| target == null || !TributeActions.isHostileTarget(tribute, target)) {
+			return;
+		}
+		bloodthirstyDecisionCooldown = GamesConfig.BLOODTHIRSTY_DECISION_INTERVAL_TICKS;
+		double chance = bloodthirstChance(target.getHealth(), target.getMaxHealth());
+		if (tribute.getRandom().nextDouble() >= chance) {
+			return;
+		}
+		startBloodthirst(tribute);
+	}
+
+	/** Starts a killing rush: no backing off, no fleeing, no healing retreat, and a locked chase. */
+	private void startBloodthirst(TributeEntity tribute) {
+		bloodthirsty = true;
+		int min = Math.min(GamesConfig.BLOODTHIRSTY_MIN_TICKS, GamesConfig.BLOODTHIRSTY_MAX_TICKS);
+		int max = Math.max(GamesConfig.BLOODTHIRSTY_MIN_TICKS, GamesConfig.BLOODTHIRSTY_MAX_TICKS);
+		bloodthirstyTicks = Mth.nextInt(tribute.getRandom(), min, max);
+		bloodthirstyDecisionCooldown = 0;
+		tribute.setBloodthirsty(true);
+		TributeDuels.remove(tribute);
+		TributeFlees.remove(tribute);
+		retreating = false;
+		retreatPoint = null;
+		retreatTicks = 0;
+		fleeing = false;
+		fleeTicks = 0;
+		fleePoint = null;
+		vacating = false;
+		sneakTicks = 0;
+		tribute.setShiftKeyDown(false);
+		chaseGiveUpTarget = null;
+		chaseGiveUpTicks = 0;
+		TributeChatter.bloodthirsty(tribute);
+	}
+
+	private void stopBloodthirst(TributeEntity tribute) {
+		bloodthirsty = false;
+		bloodthirstyTicks = 0;
+		bloodthirstyCooldown = GamesConfig.BLOODTHIRSTY_COOLDOWN_TICKS;
+		tribute.setBloodthirsty(false);
 	}
 
 	/**
@@ -1059,6 +1154,9 @@ public final class SmartTributeBrain implements TributeBrain {
 	 * @return true while a duel break is active, so normal combat pauses this tick
 	 */
 	private boolean handleDuelBreak(TributeEntity tribute) {
+		if (bloodthirsty) {
+			return false;
+		}
 		TributeEntity partner = TributeDuels.findBreakPartner(tribute);
 		if (partner == null) {
 			return false;
@@ -1101,6 +1199,9 @@ public final class SmartTributeBrain implements TributeBrain {
 	 * @return true while fleeing, so normal combat pauses this tick
 	 */
 	private boolean handleFleeing(TributeEntity tribute) {
+		if (bloodthirsty) {
+			return false;
+		}
 		if (fleeing) {
 			if (fleeTicks-- <= 0) {
 				stopFleeing(tribute);
@@ -1259,7 +1360,23 @@ public final class SmartTributeBrain implements TributeBrain {
 	 * A chase keeps the target for a random time even past normal target range.
 	 */
 	private void maybeStartChase(TributeEntity tribute, LivingEntity candidate) {
-		if (chaseTarget == candidate || chaseDecisionCooldown > 0 || !isFleeingTarget(tribute, candidate)
+		if (chaseTarget == candidate) {
+			if (bloodthirsty) {
+				chaseTicksRemaining = Math.max(chaseTicksRemaining, bloodthirstyTicks);
+			}
+			return;
+		}
+		if (bloodthirsty) {
+			// A killing rush always locks onto the target, even when it is not running.
+			int rushMin = Math.max(GamesConfig.CHASE_MIN_TICKS, bloodthirstyTicks);
+			int rushMax = Math.max(GamesConfig.CHASE_MAX_TICKS, rushMin);
+			chaseTarget = candidate;
+			chaseTicksRemaining = Mth.nextInt(tribute.getRandom(), rushMin, rushMax);
+			chaseCheckCooldown = GamesConfig.CHASE_GIVE_UP_CHECK_TICKS;
+			TributeChatter.chase(tribute);
+			return;
+		}
+		if (chaseDecisionCooldown > 0 || !isFleeingTarget(tribute, candidate)
 				|| (candidate == chaseGiveUpTarget && chaseGiveUpTicks > 0)) {
 			return;
 		}
@@ -1292,7 +1409,7 @@ public final class SmartTributeBrain implements TributeBrain {
 			endChase(tribute);
 			return false;
 		}
-		if (--chaseCheckCooldown <= 0) {
+		if (!bloodthirsty && --chaseCheckCooldown <= 0) {
 			chaseCheckCooldown = GamesConfig.CHASE_GIVE_UP_CHECK_TICKS;
 			boolean farOrHidden = tribute.distanceToSqr(chase) > 36.0D
 					|| !tribute.getSensing().hasLineOfSight(chase);
@@ -1313,7 +1430,7 @@ public final class SmartTributeBrain implements TributeBrain {
 		if (chase == null) {
 			return;
 		}
-		boolean lost = chase.isAlive() && TributeActions.isHostileTarget(tribute, chase)
+		boolean lost = !bloodthirsty && chase.isAlive() && TributeActions.isHostileTarget(tribute, chase)
 				&& (tribute.distanceToSqr(chase) > 36.0D || !tribute.getSensing().hasLineOfSight(chase));
 		if (target == chase) {
 			target = null;
@@ -1998,6 +2115,12 @@ public final class SmartTributeBrain implements TributeBrain {
 	 * @return true if the retreat consumed this tick
 	 */
 	private boolean updateRetreat(TributeEntity tribute) {
+		if (bloodthirsty) {
+			retreating = false;
+			retreatPoint = null;
+			retreatTicks = 0;
+			return false;
+		}
 		boolean hurt = tribute.getHealth() < healThreshold(tribute);
 		boolean hasHeal = TributeActions.hasHealingItem(tribute);
 		if (!retreating) {
@@ -2071,7 +2194,8 @@ public final class SmartTributeBrain implements TributeBrain {
 			TributeBow.cancel(tribute);
 			return;
 		}
-		KiteMove move = kiteMove(dist);
+		// A bloodthirsty bow user holds its ground and keeps shooting instead of backing away.
+		KiteMove move = bloodthirsty ? KiteMove.HOLD : kiteMove(dist);
 		if (move == KiteMove.BACK_AWAY) {
 			if (pathRetryCooldown-- <= 0) {
 				Vec3 kiteSpot = TrapSensor.findSafeSpotAway(tribute.level(), tribute.position(), target.position(), 7.0D);
@@ -2147,8 +2271,11 @@ public final class SmartTributeBrain implements TributeBrain {
 	 */
 	@Nullable
 	private LivingEntity findTarget(TributeEntity tribute, TributeContext context) {
+		if (bloodthirsty && target != null && TributeActions.isHostileTarget(tribute, target)) {
+			return target;
+		}
 		LivingEntity allyTarget = findAllyTarget(tribute);
-		boolean defensive = personality(tribute) == TributePersonality.DEFENSIVE;
+		boolean defensive = !bloodthirsty && personality(tribute) == TributePersonality.DEFENSIVE;
 		double defensiveRangeSqr = GamesConfig.DEFENSIVE_TARGET_RANGE * GamesConfig.DEFENSIVE_TARGET_RANGE;
 		double normalRange = GamesConfig.TARGET_RANGE;
 		if (outskirtMode) {
@@ -2222,7 +2349,10 @@ public final class SmartTributeBrain implements TributeBrain {
 			}
 			double healthRatio = candidate.getHealth() / Math.max(1.0F, candidate.getMaxHealth());
 			// Hurt enemies are cheaper to finish; do not run past a near enemy for a far weak one.
-			double score = distSqr * (0.65D + 0.35D * healthRatio);
+			// A bloodthirsty tribute cares more about finishing the weakest enemy.
+			double score = bloodthirsty
+					? distSqr * (0.35D + 0.65D * healthRatio)
+					: distSqr * (0.65D + 0.35D * healthRatio);
 			if (candidate == target) {
 				score *= 0.75D;
 			}

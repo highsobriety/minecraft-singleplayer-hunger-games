@@ -55,6 +55,10 @@ public final class TributeDuels {
 		if (!attacker.getTributeState().isActive() || !victim.getTributeState().isActive()) {
 			return;
 		}
+		// A bloodthirsty tribute goes for the kill and does not agree to a mutual break.
+		if (attacker.isBloodthirsty() || victim.isBloodthirsty()) {
+			return;
+		}
 		long now = attacker.level().getGameTime();
 		Pair key = new Pair(attacker.getUUID(), victim.getUUID());
 		DuelState state = DUELS.computeIfAbsent(key, ignored -> new DuelState());
@@ -102,6 +106,9 @@ public final class TributeDuels {
 	 */
 	@Nullable
 	public static TributeEntity findBreakPartner(TributeEntity tribute) {
+		if (tribute.isBloodthirsty()) {
+			return null;
+		}
 		long now = tribute.level().getGameTime();
 		UUID partnerId = null;
 		for (Map.Entry<Pair, DuelState> entry : DUELS.entrySet()) {

@@ -80,6 +80,8 @@ public class TributeEntity extends PathfinderMob {
 	private boolean lakeSwimActive;
 	@Nullable
 	private Vec3 lakeSwimTarget;
+	/** True while the smart brain is in a killing rush and will not back off. */
+	private boolean bloodthirsty;
 
 	public TributeEntity(EntityType<? extends TributeEntity> entityType, Level level) {
 		super(entityType, level);
@@ -257,6 +259,16 @@ public class TributeEntity extends PathfinderMob {
 
 	public void setLakeSpokeRoute(int spokeIndex) {
 		this.lakeSpokeRoute = spokeIndex;
+	}
+
+	/** True while the tribute is in a killing rush and ignores duel breaks. */
+	public boolean isBloodthirsty() {
+		return bloodthirsty;
+	}
+
+	/** Set by the brain when a killing rush starts or ends. */
+	public void setBloodthirsty(boolean bloodthirsty) {
+		this.bloodthirsty = bloodthirsty;
 	}
 
 	/** Swims straight to a target using the move control, ignoring normal land paths. */
@@ -463,6 +475,7 @@ public class TributeEntity extends PathfinderMob {
 		if (getTributeState() == TributeState.DEAD) {
 			return;
 		}
+		this.bloodthirsty = false;
 		setTributeState(TributeState.DEAD);
 		super.die(source);
 		TributeHooks.fireTributeDied(this, source);

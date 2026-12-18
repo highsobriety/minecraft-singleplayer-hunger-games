@@ -109,6 +109,8 @@ class WeaponsAndDuelTest {
 		assertFalse(TributeDuels.shouldBreak(threshold, GamesConfig.DUEL_BREAK_CHANCE));
 		assertTrue(GamesConfig.DUEL_BREAK_MAX_TICKS > GamesConfig.DUEL_BREAK_MIN_TICKS);
 		assertTrue(GamesConfig.DUEL_BACK_OFF_DISTANCE >= 4.0D);
+		assertTrue(GamesConfig.DUEL_BREAK_CHANCE > 0.05D && GamesConfig.DUEL_BREAK_CHANCE <= 0.30D,
+				"mutual duel breaks should be rarer than before");
 	}
 
 	@Test

@@ -76,7 +76,8 @@ public final class TributeActions {
 			if (TributeAlliances.areAllied(attacker, other)) {
 				return false;
 			}
-			if (TributeDuels.isOnBreak(attacker, other)) {
+			if (!attacker.isBloodthirsty() && !other.isBloodthirsty()
+					&& TributeDuels.isOnBreak(attacker, other)) {
 				return false;
 			}
 		} else if (candidate instanceof Player player) {
