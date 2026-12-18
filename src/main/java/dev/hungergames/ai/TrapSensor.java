@@ -2,6 +2,7 @@ package dev.hungergames.ai;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.util.Mth;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
@@ -16,6 +17,21 @@ import org.jetbrains.annotations.Nullable;
  * <p>All methods are read-only and safe to call on the server thread.</p>
  */
 public final class TrapSensor {
+	/** Rotation offsets for the nine fan directions tried by {@link #findSafeSpotAway}. */
+	private static final double[] FAN_COS = new double[9];
+	private static final double[] FAN_SIN = new double[9];
+	private static final double[] DISTANCE_FACTORS = {1.0D, 0.65D, 0.35D};
+	private static final int[] STAND_HEIGHT_OFFSETS = {0, 1, -1, -2, -3};
+
+	static {
+		for (int side = 0; side < 9; side++) {
+			double angle = (side == 0) ? 0.0D
+					: ((side % 2 == 0) ? 1.0D : -1.0D) * ((side + 1) / 2) * 0.4D;
+			FAN_COS[side] = Math.cos(angle);
+			FAN_SIN[side] = Math.sin(angle);
+		}
+	}
+
 	private TrapSensor() {
 	}
 
@@ -40,14 +56,22 @@ public final class TrapSensor {
 	 * and no hazard beside the feet or head.
 	 */
 	public static boolean isSafeStandingSpot(BlockGetter level, BlockPos feetPos) {
-		BlockState feet = level.getBlockState(feetPos);
-		BlockState head = level.getBlockState(feetPos.above());
+		return isSafeStandingSpot(level, feetPos.getX(), feetPos.getY(), feetPos.getZ(),
+				new BlockPos.MutableBlockPos());
+	}
+
+	private static boolean isSafeStandingSpot(BlockGetter level, int x, int y, int z, BlockPos.MutableBlockPos cursor) {
+		cursor.set(x, y, z);
+		BlockState feet = level.getBlockState(cursor);
+		cursor.set(x, y + 1, z);
+		BlockState head = level.getBlockState(cursor);
 		if (isHazard(feet) || isHazard(head) || feet.blocksMotion() || head.blocksMotion()) {
 			return false;
 		}
 		boolean groundFound = false;
 		for (int drop = 1; drop <= 2; drop++) {
-			BlockState below = level.getBlockState(feetPos.below(drop));
+			cursor.set(x, y - drop, z);
+			BlockState below = level.getBlockState(cursor);
 			if (isHazard(below)) {
 				return false;
 			}
@@ -59,12 +83,15 @@ public final class TrapSensor {
 		if (!groundFound) {
 			return false;
 		}
-		if (isHazard(level.getBlockState(feetPos.below()))) {
-			return false;
-		}
 		for (Direction dir : Direction.Plane.HORIZONTAL) {
-			BlockPos side = feetPos.relative(dir);
-			if (isHazard(level.getBlockState(side)) || isHazard(level.getBlockState(side.above()))) {
+			int sx = x + dir.getStepX();
+			int sz = z + dir.getStepZ();
+			cursor.set(sx, y, sz);
+			if (isHazard(level.getBlockState(cursor))) {
+				return false;
+			}
+			cursor.set(sx, y + 1, sz);
+			if (isHazard(level.getBlockState(cursor))) {
 				return false;
 			}
 		}
@@ -78,18 +105,28 @@ public final class TrapSensor {
 	 * @param direction horizontal unit direction of travel
 	 */
 	public static boolean isTrapAhead(BlockGetter level, Vec3 position, Vec3 direction) {
-		for (double step = 0.7D; step <= 2.1D; step += 0.7D) {
-			double x = position.x + direction.x * step;
-			double z = position.z + direction.z * step;
-			BlockPos feet = BlockPos.containing(x, position.y + 0.2D, z);
-			if (isHazard(level.getBlockState(feet))
-					|| isHazard(level.getBlockState(feet.below()))
-					|| isHazard(level.getBlockState(feet.above()))) {
+		BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
+		int feetY = Mth.floor(position.y + 0.2D);
+		for (int step = 1; step <= 3; step++) {
+			double distance = step * 0.7D;
+			int x = Mth.floor(position.x + direction.x * distance);
+			int z = Mth.floor(position.z + direction.z * distance);
+			cursor.set(x, feetY, z);
+			if (isHazard(level.getBlockState(cursor))) {
+				return true;
+			}
+			cursor.set(x, feetY - 1, z);
+			if (isHazard(level.getBlockState(cursor))) {
+				return true;
+			}
+			cursor.set(x, feetY + 1, z);
+			if (isHazard(level.getBlockState(cursor))) {
 				return true;
 			}
 			boolean groundFound = false;
 			for (int drop = 1; drop <= 3; drop++) {
-				if (level.getBlockState(feet.below(drop)).isSolid()) {
+				cursor.set(x, feetY - drop, z);
+				if (level.getBlockState(cursor).isSolid()) {
 					groundFound = true;
 					break;
 				}
@@ -124,23 +161,26 @@ public final class TrapSensor {
 
 		Vec3 best = null;
 		double bestScore = -Double.MAX_VALUE;
-		double[] distances = {awayDistance, awayDistance * 0.65D, awayDistance * 0.35D};
+		double awayDistanceSqr = awayDistance * awayDistance;
+		int originY = Mth.floor(origin.y);
+		BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
 		for (int side = 0; side < 9; side++) {
-			double angle = (side == 0) ? 0.0D : ((side % 2 == 0) ? 1.0D : -1.0D) * ((side + 1) / 2) * 0.4D;
-			double cos = Math.cos(angle);
-			double sin = Math.sin(angle);
+			double cos = FAN_COS[side];
+			double sin = FAN_SIN[side];
 			double vx = dx * cos - dz * sin;
 			double vz = dx * sin + dz * cos;
-			for (double dist : distances) {
-				BlockPos base = BlockPos.containing(origin.x + vx * dist, origin.y, origin.z + vz * dist);
-				Vec3 spot = findSafeSpotNear(level, base, origin);
+			for (double factor : DISTANCE_FACTORS) {
+				double dist = awayDistance * factor;
+				int bx = Mth.floor(origin.x + vx * dist);
+				int bz = Mth.floor(origin.z + vz * dist);
+				Vec3 spot = findSafeSpotNear(level, bx, originY, bz, cursor);
 				if (spot == null) {
 					continue;
 				}
 				// Prefer spots far from the threat and close to the wanted distance.
 				double threatDist = spot.distanceToSqr(threatPoint);
 				double wantedDist = spot.distanceToSqr(origin);
-				double score = threatDist - Math.abs(wantedDist - awayDistance * awayDistance) * 0.5D;
+				double score = threatDist - Math.abs(wantedDist - awayDistanceSqr) * 0.5D;
 				if (score > bestScore) {
 					bestScore = score;
 					best = spot;
@@ -151,14 +191,13 @@ public final class TrapSensor {
 	}
 
 	@Nullable
-	private static Vec3 findSafeSpotNear(BlockGetter level, BlockPos base, Vec3 origin) {
-		int originY = (int) Math.floor(origin.y);
+	private static Vec3 findSafeSpotNear(BlockGetter level, int bx, int originY, int bz,
+			BlockPos.MutableBlockPos cursor) {
 		// Prefer the same level, then a small step up or down.
-		int[] offsets = {0, 1, -1, -2, -3};
-		for (int dy : offsets) {
-			BlockPos feet = new BlockPos(base.getX(), originY + dy, base.getZ());
-			if (isSafeStandingSpot(level, feet)) {
-				return new Vec3(feet.getX() + 0.5D, feet.getY(), feet.getZ() + 0.5D);
+		for (int dy : STAND_HEIGHT_OFFSETS) {
+			int y = originY + dy;
+			if (isSafeStandingSpot(level, bx, y, bz, cursor)) {
+				return new Vec3(bx + 0.5D, y, bz + 0.5D);
 			}
 		}
 		return null;

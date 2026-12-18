@@ -28,7 +28,7 @@ public final class TributeFlees {
 
 	/** True while the given entity is an NPC tribute that is still running away. */
 	public static boolean isFleeing(LivingEntity entity) {
-		if (!(entity instanceof TributeEntity tribute) || !tribute.isAlive()) {
+		if (!(entity instanceof TributeEntity tribute) || !tribute.isAlive() || FLEE_UNTIL.isEmpty()) {
 			return false;
 		}
 		UUID id = tribute.getUUID();

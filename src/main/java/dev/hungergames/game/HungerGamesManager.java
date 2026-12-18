@@ -1,6 +1,7 @@
 package dev.hungergames.game;
 
 import dev.hungergames.HungerGamesMod;
+import dev.hungergames.ai.TributeChests;
 import dev.hungergames.ai.TributeContext;
 import dev.hungergames.ai.TributeHooks;
 import dev.hungergames.ai.TributeState;
@@ -154,6 +155,7 @@ public final class HungerGamesManager {
 		Vec3 playerStand = ArenaLayout.platformStandPos(settings, center, 0);
 		float playerYaw = ArenaLayout.platformYawTowardCenter(settings, 0);
 		data.begin(player.getUUID(), center, countdownEndTick, tributeIds, chestPositions);
+		resetContextCache();
 		data.setArenaRadius(settings.arenaRadius());
 		data.setRoamRadius(settings.roamRadius());
 		data.setPlayerLock(playerStand);
@@ -204,6 +206,8 @@ public final class HungerGamesManager {
 		// The victory jingle and fireworks run after the match has ended, so tick them first.
 		VictoryCelebration.tick(server);
 		ServerLevel overworld = server.overworld();
+		// Tick open looting chests once per server tick instead of once per tribute.
+		TributeChests.tick(overworld);
 		GamesSavedData data = GamesSavedData.get(overworld);
 		if (!data.isActive()) {
 			return;
@@ -289,8 +293,9 @@ public final class HungerGamesManager {
 		BlockPos center = data.getCenter();
 		overworld.playSound(null, center.getX() + 0.5D, center.getY() + 3.0D, center.getZ() + 0.5D,
 				SoundEvents.BELL_BLOCK, SoundSource.NEUTRAL, 8.0F, 0.7F);
+		List<UUID> tributeIds = data.getTributeIds();
 		for (TributeEntity tribute : loadedTributes(overworld)) {
-			if (data.getTributeIds().contains(tribute.getUUID())) {
+			if (tributeIds.contains(tribute.getUUID())) {
 				tribute.beginHunting();
 			}
 		}
@@ -323,8 +328,9 @@ public final class HungerGamesManager {
 
 		// Periodic maintenance: release any tribute that loaded late and still waits in COUNTDOWN.
 		if (data.getActionBarTicker() % 20 == 0) {
+			List<UUID> tributeIds = data.getTributeIds();
 			for (TributeEntity tribute : loadedTributes(overworld)) {
-				if (data.getTributeIds().contains(tribute.getUUID()) && tribute.getTributeState() == TributeState.COUNTDOWN) {
+				if (tributeIds.contains(tribute.getUUID()) && tribute.getTributeState() == TributeState.COUNTDOWN) {
 					tribute.beginHunting();
 				}
 			}
@@ -365,9 +371,10 @@ public final class HungerGamesManager {
 	}
 
 	private static void launchFlares(ServerLevel overworld, GamesSavedData data) {
+		List<UUID> tributeIds = data.getTributeIds();
 		for (TributeEntity tribute : loadedTributes(overworld)) {
 			UUID id = tribute.getUUID();
-			if (data.getTributeIds().contains(id) && !data.isTributeDead(id) && tribute.isAlive()) {
+			if (tributeIds.contains(id) && !data.isTributeDead(id) && tribute.isAlive()) {
 				EndgameFlares.launchFrom(overworld, tribute);
 			}
 		}
@@ -378,6 +385,7 @@ public final class HungerGamesManager {
 	// ======================================================================================
 
 	private static void finishGame(MinecraftServer server, ServerLevel overworld, GamesSavedData data, @Nullable ServerPlayer player, boolean victory) {
+		resetContextCache();
 		boolean spectator = data.isSpectatorMode();
 		int survivors = data.aliveTributeCount();
 		String winnerName = spectator ? lastSurvivorName(overworld, data) : null;
@@ -496,8 +504,9 @@ public final class HungerGamesManager {
 
 	@Nullable
 	private static String lastSurvivorName(ServerLevel overworld, GamesSavedData data) {
+		List<UUID> tributeIds = data.getTributeIds();
 		for (TributeEntity tribute : loadedTributes(overworld)) {
-			if (data.getTributeIds().contains(tribute.getUUID()) && !data.isTributeDead(tribute.getUUID()) && tribute.isAlive()) {
+			if (tributeIds.contains(tribute.getUUID()) && !data.isTributeDead(tribute.getUUID()) && tribute.isAlive()) {
 				return tribute.getDisplayName().getString();
 			}
 		}
@@ -505,8 +514,9 @@ public final class HungerGamesManager {
 	}
 
 	private static void discardRemainingTributes(ServerLevel overworld, GamesSavedData data) {
+		List<UUID> tributeIds = data.getTributeIds();
 		for (TributeEntity tribute : loadedTributes(overworld)) {
-			if (data.getTributeIds().contains(tribute.getUUID()) && tribute.isAlive()) {
+			if (tributeIds.contains(tribute.getUUID()) && tribute.isAlive()) {
 				tribute.discard();
 			}
 		}
@@ -549,18 +559,43 @@ public final class HungerGamesManager {
 	// Helpers used by entities and commands
 	// ======================================================================================
 
+	// One shared, immutable context per server tick. Without this each tribute rebuilt the
+	// record and copied the chest list and tribute id list on every tick.
+	private static long contextCacheTick = Long.MIN_VALUE;
+	private static GamesSavedData contextCacheData;
+	private static TributeContext contextCache;
+	private static List<UUID> contextCacheTributeIds = List.of();
+
 	/**
 	 * Returns the current match context for a tribute, or null when the tribute is not part of
 	 * an active match. Called by {@link TributeEntity#tick()} on the server.
 	 */
 	@Nullable
 	public static TributeContext getContextFor(MinecraftServer server, UUID tributeId) {
-		GamesSavedData data = GamesSavedData.get(server.overworld());
-		if (!data.isActive() || data.isTributeDead(tributeId) || !data.getTributeIds().contains(tributeId)) {
+		ServerLevel overworld = server.overworld();
+		GamesSavedData data = GamesSavedData.get(overworld);
+		if (!data.isActive()) {
 			return null;
 		}
-		return new TributeContext(data.getCenter(), data.getChestPositions(), data.getArenaRadius(),
-				data.getRoamRadius(), dev.hungergames.arena.ArenaDomeData.get(server.overworld()).getCenterStyle());
+		long now = overworld.getGameTime();
+		if (contextCache == null || contextCacheData != data || contextCacheTick != now) {
+			contextCacheData = data;
+			contextCacheTick = now;
+			contextCacheTributeIds = data.getTributeIds();
+			contextCache = new TributeContext(data.getCenter(), data.getChestPositions(), data.getArenaRadius(),
+					data.getRoamRadius(), dev.hungergames.arena.ArenaDomeData.get(overworld).getCenterStyle());
+		}
+		if (data.isTributeDead(tributeId) || !contextCacheTributeIds.contains(tributeId)) {
+			return null;
+		}
+		return contextCache;
+	}
+
+	private static void resetContextCache() {
+		contextCacheTick = Long.MIN_VALUE;
+		contextCacheData = null;
+		contextCache = null;
+		contextCacheTributeIds = List.of();
 	}
 
 	public static boolean isHuntingPhase(MinecraftServer server) {

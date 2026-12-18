@@ -3,9 +3,14 @@ package dev.hungergames.arena;
 import dev.hungergames.TestSupport;
 import dev.hungergames.config.GamesConfig;
 import dev.hungergames.game.MatchSettings;
+import net.minecraft.util.RandomSource;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
+import java.util.EnumSet;
+import java.util.Set;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Checks the small trap rules: limited count, spread near the dome edge and clear of structures. */
@@ -43,5 +48,71 @@ class ArenaStructuresTest {
 		assertTrue(GamesConfig.TRAP_DOME_GAP >= 7.0D, "TNT traps need a safe gap from the glass dome");
 		assertTrue(GamesConfig.TRAP_STRUCTURE_SPACING >= 8.0D, "traps should not sit inside structures");
 		assertTrue(GamesConfig.TRAP_SPACING >= GamesConfig.TRAP_STRUCTURE_SPACING, "traps should be spread apart");
+	}
+
+	@Test
+	void rareStructuresArePossibleButUncommon() {
+		assertTrue(GamesConfig.STRUCTURE_VOLCANO_CHANCE > 0.0D && GamesConfig.STRUCTURE_VOLCANO_CHANCE < 0.2D,
+				"the volcano should be a rare structure");
+		assertTrue(GamesConfig.STRUCTURE_GHOST_TOWN_CHANCE > 0.0D
+				&& GamesConfig.STRUCTURE_GHOST_TOWN_CHANCE < 0.3D,
+				"the ghost town should be rare but more common than the volcano");
+		assertTrue(GamesConfig.STRUCTURE_VOLCANO_CHANCE + GamesConfig.STRUCTURE_GHOST_TOWN_CHANCE < 0.35D,
+				"most structures should still be the six common kinds");
+		assertEquals(8, ArenaStructures.StructureKind.values().length);
+		assertTrue(ArenaStructures.StructureKind.VOLCANO.isRare());
+		assertTrue(ArenaStructures.StructureKind.GHOST_TOWN.isRare());
+		assertTrue(!ArenaStructures.StructureKind.HUT.isRare());
+
+		RandomSource random = RandomSource.create(424242L);
+		int samples = 100000;
+		int volcanoes = 0;
+		int ghostTowns = 0;
+		Set<ArenaStructures.StructureKind> seen = EnumSet.noneOf(ArenaStructures.StructureKind.class);
+		for (int i = 0; i < samples; i++) {
+			ArenaStructures.StructureKind kind = ArenaStructures.chooseStructureType(random);
+			seen.add(kind);
+			if (kind == ArenaStructures.StructureKind.VOLCANO) {
+				volcanoes++;
+			} else if (kind == ArenaStructures.StructureKind.GHOST_TOWN) {
+				ghostTowns++;
+			}
+		}
+		assertTrue(seen.containsAll(EnumSet.allOf(ArenaStructures.StructureKind.class)),
+				"all eight structure kinds must be possible, saw " + seen);
+		double volcanoRate = volcanoes / (double) samples;
+		double townRate = ghostTowns / (double) samples;
+		assertTrue(Math.abs(volcanoRate - GamesConfig.STRUCTURE_VOLCANO_CHANCE) < 0.01D,
+				"volcano rate should match the configured chance, got " + volcanoRate);
+		assertTrue(Math.abs(townRate - GamesConfig.STRUCTURE_GHOST_TOWN_CHANCE) < 0.015D,
+				"ghost town rate should match the configured chance, got " + townRate);
+	}
+
+	@Test
+	void largeStructuresKeepClearanceAndFitTheRing() {
+		assertEquals(GamesConfig.STRUCTURE_SPACING,
+				ArenaStructures.minSeparation(ArenaStructures.StructureKind.HUT,
+						ArenaStructures.StructureKind.TOWER), 1.0E-9D);
+		for (ArenaStructures.StructureKind rare : new ArenaStructures.StructureKind[]{
+				ArenaStructures.StructureKind.VOLCANO, ArenaStructures.StructureKind.GHOST_TOWN}) {
+			for (ArenaStructures.StructureKind other : ArenaStructures.StructureKind.values()) {
+				double needed = rare.halfSize() + other.halfSize() + 2.0D;
+				assertTrue(ArenaStructures.minSeparation(rare, other) >= needed,
+						"large structure pads must not overlap");
+			}
+		}
+		MatchSettings small = new MatchSettings(MatchSettings.SMALL_ARENA_RADIUS, 10, 23, 12);
+		MatchSettings large = new MatchSettings(MatchSettings.LARGE_ARENA_RADIUS, 10, 23, 12);
+		for (MatchSettings settings : new MatchSettings[]{small, large}) {
+			double min = ArenaStructures.minStructureRadius(settings);
+			double max = ArenaStructures.maxStructureRadius(settings);
+			for (ArenaStructures.StructureKind kind : ArenaStructures.StructureKind.values()) {
+				assertTrue(kind.halfSize() >= 3 && kind.halfSize() <= 7);
+				assertTrue(max - min > kind.halfSize() * 2.0D,
+						"the structure ring must have room for the full footprint of " + kind);
+				assertTrue(max - kind.halfSize() > settings.arenaRadius(),
+						"every structure footprint stays outside the flat base and inside the dome");
+			}
+		}
 	}
 }

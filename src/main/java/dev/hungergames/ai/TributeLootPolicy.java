@@ -35,13 +35,26 @@ public final class TributeLootPolicy {
 		if (GamesConfig.isMeleeWeapon(tribute.getMainHandItem())) {
 			return false;
 		}
+		boolean hasBow = tribute.getMainHandItem().getItem() instanceof BowItem;
+		boolean hasArrows = false;
+		// One pass over the pack instead of separate scans for melee, bow, arrows and knives.
 		for (ItemStack stack : tribute.getPack()) {
-			if (GamesConfig.isMeleeWeapon(stack)) {
+			if (stack.isEmpty()) {
+				continue;
+			}
+			if (GamesConfig.isMeleeWeapon(stack) || stack.is(ModItems.THROWING_KNIFE)) {
+				return false;
+			}
+			if (!hasBow && stack.getItem() instanceof BowItem) {
+				hasBow = true;
+			} else if (!hasArrows && stack.is(Items.ARROW)) {
+				hasArrows = true;
+			}
+			if (hasBow && hasArrows) {
 				return false;
 			}
 		}
-		boolean usableBow = hasBow(tribute) && countArrows(tribute) > 0;
-		return needsLoot(false, usableBow, TributeActions.countThrowingKnives(tribute) > 0);
+		return needsLoot(false, false, false);
 	}
 
 	/** Priority of a chest stack for this tribute. 0 means the tribute leaves it in the chest. */
@@ -147,6 +160,7 @@ public final class TributeLootPolicy {
 		}
 		return false;
 	}
+
 
 	public static int countArrows(TributeEntity tribute) {
 		int count = 0;

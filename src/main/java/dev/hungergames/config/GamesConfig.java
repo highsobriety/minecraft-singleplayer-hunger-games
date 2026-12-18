@@ -85,13 +85,16 @@ public final class GamesConfig {
 	// Random flat-center looks (picked for each match and blended with the biome)
 	// ---------------------------------------------------------------------
 
-	/** Random weights for the flat center styles: classic Cornucopia, lake, sculpture garden, stone circle, hedge maze, bonfire camp. */
-	public static final int CENTER_STYLE_CLASSIC_WEIGHT = 28;
-	public static final int CENTER_STYLE_LAKE_WEIGHT = 18;
-	public static final int CENTER_STYLE_SCULPTURE_WEIGHT = 15;
-	public static final int CENTER_STYLE_STONE_CIRCLE_WEIGHT = 13;
-	public static final int CENTER_STYLE_HEDGE_MAZE_WEIGHT = 13;
-	public static final int CENTER_STYLE_BONFIRE_WEIGHT = 13;
+	/** Random weights for the flat center styles: classic Cornucopia, lake, sculpture garden, stone circle, hedge maze, bonfire camp, amphitheater, crystal geode and mushroom grove. */
+	public static final int CENTER_STYLE_CLASSIC_WEIGHT = 22;
+	public static final int CENTER_STYLE_LAKE_WEIGHT = 14;
+	public static final int CENTER_STYLE_SCULPTURE_WEIGHT = 10;
+	public static final int CENTER_STYLE_STONE_CIRCLE_WEIGHT = 9;
+	public static final int CENTER_STYLE_HEDGE_MAZE_WEIGHT = 9;
+	public static final int CENTER_STYLE_BONFIRE_WEIGHT = 9;
+	public static final int CENTER_STYLE_AMPHITHEATER_WEIGHT = 9;
+	public static final int CENTER_STYLE_CRYSTAL_GEODE_WEIGHT = 9;
+	public static final int CENTER_STYLE_MUSHROOM_GROVE_WEIGHT = 9;
 	/** Number of standing stones in a stone circle. */
 	public static final int STONE_CIRCLE_STONES = 12;
 	/** Radius of the raised round dais under the central monolith (blocks). */
@@ -151,6 +154,10 @@ public final class GamesConfig {
 	public static final double STRUCTURE_CHEST_CHANCE = 0.9;
 	/** Chance that a structure gets one extra loot chest. */
 	public static final double STRUCTURE_SECOND_CHEST_CHANCE = 0.35;
+	/** Chance that a placed structure is a rare small volcano with a lava pour and pool. */
+	public static final double STRUCTURE_VOLCANO_CHANCE = 0.08D;
+	/** Chance that a placed structure is a rare mini ghost town of ruined houses. */
+	public static final double STRUCTURE_GHOST_TOWN_CHANCE = 0.16D;
 	/** Minimum number of small traps near the dome edge when structures are on. */
 	public static final int TRAP_MIN_COUNT = 2;
 	/** Maximum number of small traps near the dome edge. */
@@ -546,8 +553,8 @@ public final class GamesConfig {
 	public static final double TERRITORY_ALLY_RANGE = 24.0;
 	public static final double TRIBUTE_MAX_HEALTH = 20.0;
 	public static final double TRIBUTE_BASE_ATTACK_DAMAGE = 2.0;
-	/** How often (in ticks) a fighting tribute looks for a new target. */
-	public static final int TARGET_SCAN_INTERVAL_TICKS = 5;
+	/** How often (in ticks) a fighting tribute looks for a new target. Kept low so tributes react fast. */
+	public static final int TARGET_SCAN_INTERVAL_TICKS = 4;
 	/** Maximum distance at which a tribute notices an enemy. */
 	public static final double TARGET_RANGE = 48.0;
 	/** Pathfinding reach of a tribute, so it can walk far across the natural arena. */
@@ -752,18 +759,19 @@ public final class GamesConfig {
 		return new LootEntry(id, weight, 1, 1, () -> PotionContents.createItemStack(Items.POTION, potion));
 	}
 
+	// Diamond gear is rare: most weapon and armor rolls give wood, stone, leather, gold, chain or iron.
 	public static final List<LootEntry> WEAPON_LOOT = List.of(
-			entry("wooden_sword", 20, Items.WOODEN_SWORD),
-			entry("stone_sword", 24, Items.STONE_SWORD),
-			entry("iron_sword", 20, Items.IRON_SWORD),
-			entry("diamond_sword", 6, Items.DIAMOND_SWORD),
+			entry("wooden_sword", 22, Items.WOODEN_SWORD),
+			entry("stone_sword", 26, Items.STONE_SWORD),
+			entry("iron_sword", 18, Items.IRON_SWORD),
+			entry("diamond_sword", 1, Items.DIAMOND_SWORD),
 			entry("wooden_axe", 8, Items.WOODEN_AXE),
 			entry("stone_axe", 10, Items.STONE_AXE),
-			entry("iron_axe", 6, Items.IRON_AXE),
-			lazyEntry("machete", 24, 1, 1, () -> ModItems.MACHETE),
-			lazyEntry("spear", 22, 1, 1, () -> ModItems.SPEAR),
+			entry("iron_axe", 5, Items.IRON_AXE),
+			lazyEntry("machete", 26, 1, 1, () -> ModItems.MACHETE),
+			lazyEntry("spear", 24, 1, 1, () -> ModItems.SPEAR),
 			lazyEntry("scythe", 10, 1, 1, () -> ModItems.SCYTHE),
-			lazyEntry("throwing_knife", 30, 2, 4, () -> ModItems.THROWING_KNIFE),
+			lazyEntry("throwing_knife", 32, 2, 4, () -> ModItems.THROWING_KNIFE),
 			entry("bow", 22, Items.BOW)
 	);
 
@@ -772,7 +780,7 @@ public final class GamesConfig {
 			entry("wooden_sword", 8, Items.WOODEN_SWORD),
 			entry("stone_sword", 12, Items.STONE_SWORD),
 			entry("iron_sword", 16, Items.IRON_SWORD),
-			entry("diamond_sword", 8, Items.DIAMOND_SWORD),
+			entry("diamond_sword", 2, Items.DIAMOND_SWORD),
 			entry("wooden_axe", 3, Items.WOODEN_AXE),
 			entry("stone_axe", 5, Items.STONE_AXE),
 			entry("iron_axe", 5, Items.IRON_AXE),
@@ -784,22 +792,22 @@ public final class GamesConfig {
 	);
 
 	public static final List<LootEntry> ARMOR_LOOT = List.of(
-			entry("leather_helmet", 10, Items.LEATHER_HELMET),
-			entry("leather_chestplate", 10, Items.LEATHER_CHESTPLATE),
-			entry("leather_leggings", 10, Items.LEATHER_LEGGINGS),
-			entry("leather_boots", 10, Items.LEATHER_BOOTS),
-			entry("golden_helmet", 6, Items.GOLDEN_HELMET),
-			entry("golden_chestplate", 6, Items.GOLDEN_CHESTPLATE),
-			entry("golden_leggings", 6, Items.GOLDEN_LEGGINGS),
-			entry("golden_boots", 6, Items.GOLDEN_BOOTS),
-			entry("chainmail_helmet", 7, Items.CHAINMAIL_HELMET),
-			entry("chainmail_chestplate", 7, Items.CHAINMAIL_CHESTPLATE),
-			entry("chainmail_leggings", 7, Items.CHAINMAIL_LEGGINGS),
-			entry("chainmail_boots", 7, Items.CHAINMAIL_BOOTS),
-			entry("iron_helmet", 5, Items.IRON_HELMET),
-			entry("iron_chestplate", 5, Items.IRON_CHESTPLATE),
-			entry("iron_leggings", 5, Items.IRON_LEGGINGS),
-			entry("iron_boots", 5, Items.IRON_BOOTS),
+			entry("leather_helmet", 18, Items.LEATHER_HELMET),
+			entry("leather_chestplate", 18, Items.LEATHER_CHESTPLATE),
+			entry("leather_leggings", 18, Items.LEATHER_LEGGINGS),
+			entry("leather_boots", 18, Items.LEATHER_BOOTS),
+			entry("golden_helmet", 12, Items.GOLDEN_HELMET),
+			entry("golden_chestplate", 12, Items.GOLDEN_CHESTPLATE),
+			entry("golden_leggings", 12, Items.GOLDEN_LEGGINGS),
+			entry("golden_boots", 12, Items.GOLDEN_BOOTS),
+			entry("chainmail_helmet", 14, Items.CHAINMAIL_HELMET),
+			entry("chainmail_chestplate", 14, Items.CHAINMAIL_CHESTPLATE),
+			entry("chainmail_leggings", 14, Items.CHAINMAIL_LEGGINGS),
+			entry("chainmail_boots", 14, Items.CHAINMAIL_BOOTS),
+			entry("iron_helmet", 8, Items.IRON_HELMET),
+			entry("iron_chestplate", 8, Items.IRON_CHESTPLATE),
+			entry("iron_leggings", 8, Items.IRON_LEGGINGS),
+			entry("iron_boots", 8, Items.IRON_BOOTS),
 			entry("diamond_helmet", 1, Items.DIAMOND_HELMET),
 			entry("diamond_chestplate", 1, Items.DIAMOND_CHESTPLATE),
 			entry("diamond_leggings", 1, Items.DIAMOND_LEGGINGS),

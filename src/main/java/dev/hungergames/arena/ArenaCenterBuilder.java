@@ -3,8 +3,10 @@ package dev.hungergames.arena;
 import dev.hungergames.config.GamesConfig;
 import dev.hungergames.game.MatchSettings;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.level.block.AmethystClusterBlock;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LeavesBlock;
@@ -16,7 +18,8 @@ import java.util.List;
 /**
  * Builds the random center decoration of the flat arena: the classic Cornucopia, a lake arena
  * with a central island and twelve spokes, a flower meadow with a white sculpture, a glowing
- * stone circle, a circular hedge maze, or a bonfire camp.
+ * stone circle, a circular hedge maze, a bonfire camp, a stepped stone amphitheater, an open
+ * crystal geode, or a grove of giant glowing mushrooms.
  *
  * <p>Every style keeps the same flat base radius, platform ring and chest rules, so the game
  * plays the same way in all of them. The lake uses the biome for its beach and lake bed and
@@ -28,8 +31,32 @@ public final class ArenaCenterBuilder {
 	private static final double TWO_PI = Math.PI * 2.0;
 	/** Spokes sit halfway between the usual platform angles so platforms stay in the water. */
 	private static final double SPOKE_ANGLE_OFFSET = Math.PI / 24.0;
+	/** Half-angle of the crystal geode and mushroom grove entrance gaps. */
+	private static final int NEW_STYLE_GATE_HALF_WIDTH = 2;
+	/** Number of giant mushrooms in a mushroom grove. */
+	private static final int MUSHROOM_GROVE_COUNT = 8;
+	/** Precomputed unit vectors and angles for the lake spokes, so per-block checks need no trig. */
+	private static final double[] SPOKE_COS = new double[GamesConfig.LAKE_SPOKE_COUNT];
+	private static final double[] SPOKE_SIN = new double[GamesConfig.LAKE_SPOKE_COUNT];
+	private static final double[] SPOKE_ANGLES = new double[GamesConfig.LAKE_SPOKE_COUNT];
+	/** Precomputed half-width of the diagonal maze gates. */
+	private static final double MAZE_DIAGONAL_GATE = GamesConfig.MAZE_GATE_HALF_WIDTH * Math.sqrt(2.0D);
+
+	static {
+		for (int i = 0; i < GamesConfig.LAKE_SPOKE_COUNT; i++) {
+			SPOKE_ANGLES[i] = SPOKE_ANGLE_OFFSET + i * (TWO_PI / GamesConfig.LAKE_SPOKE_COUNT);
+			SPOKE_COS[i] = Math.cos(SPOKE_ANGLES[i]);
+			SPOKE_SIN[i] = Math.sin(SPOKE_ANGLES[i]);
+		}
+	}
 
 	private ArenaCenterBuilder() {
+	}
+
+	/** Sets a block relative to a center column using a shared mutable cursor, to avoid allocations. */
+	private static void setAt(ServerLevel level, BlockPos.MutableBlockPos cursor, int x, int y, int z, BlockState state) {
+		cursor.set(x, y, z);
+		level.setBlock(cursor, state, 2);
 	}
 
 	/** Radius of the stone island (the old central plaza) under the Cornucopia in a lake arena. */
@@ -63,13 +90,15 @@ public final class ArenaCenterBuilder {
 
 	/** Index of the land spoke closest to the given world position around the arena center. */
 	public static int nearestSpokeIndex(double centerX, double centerZ, double x, double z) {
-		double angle = Math.atan2(z - centerZ, x - centerX);
+		double dx = x - centerX;
+		double dz = z - centerZ;
 		int best = 0;
-		double bestDiff = Double.MAX_VALUE;
-		for (int i = 0; i < GamesConfig.LAKE_SPOKE_COUNT; i++) {
-			double diff = Math.abs(Math.atan2(Math.sin(angle - spokeAngle(i)), Math.cos(angle - spokeAngle(i))));
-			if (diff < bestDiff) {
-				bestDiff = diff;
+		double bestDot = -Double.MAX_VALUE;
+		for (int i = 0; i < SPOKE_COS.length; i++) {
+			// The spoke with the largest dot product is the nearest direction around the circle.
+			double dot = dx * SPOKE_COS[i] + dz * SPOKE_SIN[i];
+			if (dot > bestDot) {
+				bestDot = dot;
 				best = i;
 			}
 		}
@@ -88,19 +117,18 @@ public final class ArenaCenterBuilder {
 
 	/** Angle of spoke {@code index} in radians. */
 	public static double spokeAngle(int index) {
-		return SPOKE_ANGLE_OFFSET + index * (TWO_PI / GamesConfig.LAKE_SPOKE_COUNT);
+		return SPOKE_ANGLES[Math.floorMod(index, SPOKE_ANGLES.length)];
 	}
 
 	/** True if the block offset (dx, dz) lies on one of the land spokes between the two radii. */
 	public static boolean isOnSpoke(double dx, double dz, double innerRadius, double outerRadius) {
-		double r = Math.sqrt(dx * dx + dz * dz);
-		if (r <= innerRadius || r > outerRadius) {
+		double r2 = dx * dx + dz * dz;
+		if (r2 <= innerRadius * innerRadius || r2 > outerRadius * outerRadius) {
 			return false;
 		}
-		for (int i = 0; i < GamesConfig.LAKE_SPOKE_COUNT; i++) {
-			double angle = spokeAngle(i);
-			double px = Math.cos(angle);
-			double pz = Math.sin(angle);
+		for (int i = 0; i < SPOKE_COS.length; i++) {
+			double px = SPOKE_COS[i];
+			double pz = SPOKE_SIN[i];
 			if (dx * px + dz * pz <= 0.0D) {
 				continue;
 			}
@@ -145,6 +173,9 @@ public final class ArenaCenterBuilder {
 			case STONE_CIRCLE -> buildStoneCircle(level, floorCenter, random, settings, theme);
 			case HEDGE_MAZE -> buildHedgeMaze(level, floorCenter, random, settings, theme);
 			case BONFIRE -> buildBonfireCamp(level, floorCenter, random, settings, theme);
+			case AMPHITHEATER -> buildAmphitheater(level, floorCenter, random, settings, theme);
+			case CRYSTAL_GEODE -> buildCrystalGeode(level, floorCenter, random, settings, theme);
+			case MUSHROOM_GROVE -> buildMushroomGrove(level, floorCenter, random, settings, theme);
 		};
 	}
 
@@ -161,50 +192,53 @@ public final class ArenaCenterBuilder {
 		double islandRadius = islandRadius(settings);
 		double lakeRadius = lakeRadius(settings);
 		double spokeOuter = Math.min(arenaRadius - 1.0D, lakeRadius + GamesConfig.LAKE_BEACH_WIDTH * 0.5D);
-		int range = (int) Math.ceil(arenaRadius);
 		BlockState water = Blocks.WATER.defaultBlockState();
-		BlockState air = Blocks.AIR.defaultBlockState();
 		BlockState spokeBlock = theme.plazaEdgeBlock().defaultBlockState();
 		BlockState islandCenter = theme.plazaCenterBlock().defaultBlockState();
 		BlockState islandEdge = theme.plazaEdgeBlock().defaultBlockState();
 		BlockState beach = beachBlock(theme);
+		BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
+		double arenaSq = arenaRadius * arenaRadius;
+		double lakeSq = lakeRadius * lakeRadius;
+		double islandSq = islandRadius * islandRadius;
+		double islandEdgeSq = (islandRadius - 1.5D) * (islandRadius - 1.5D);
+		double shoreSq = (lakeRadius + GamesConfig.LAKE_BEACH_WIDTH) * (lakeRadius + GamesConfig.LAKE_BEACH_WIDTH);
 
-		for (int dx = -range; dx <= range; dx++) {
-			for (int dz = -range; dz <= range; dz++) {
-				double r = Math.sqrt(dx * dx + dz * dz);
-				if (r > arenaRadius) {
-					continue;
-				}
-				BlockPos column = new BlockPos(cx + dx, floorY, cz + dz);
-				if (r > lakeRadius) {
-					if (r <= lakeRadius + GamesConfig.LAKE_BEACH_WIDTH) {
-						level.setBlock(column, beach, 2);
+		// Flowers and plants above the flat base were already cleared by ArenaBuilder.layGround.
+		for (int dx = -(int) Math.ceil(arenaRadius); dx <= (int) Math.ceil(arenaRadius); dx++) {
+			double dxSq = (double) dx * dx;
+			if (dxSq > arenaSq) {
+				continue;
+			}
+			// Trim each row to the circle edge instead of checking the square corners.
+			int dzLimit = (int) Math.sqrt(arenaSq - dxSq);
+			for (int dz = -dzLimit; dz <= dzLimit; dz++) {
+				double rSq = dxSq + (double) dz * dz;
+				int wx = cx + dx;
+				int wz = cz + dz;
+				if (rSq > lakeSq) {
+					if (rSq <= shoreSq) {
+						setAt(level, cursor, wx, floorY, wz, beach);
 					}
 					continue;
 				}
-				if (r <= islandRadius) {
-					// The island keeps the plaza look: themed stone center and a darker/edge rim.
-					level.setBlock(column, r > islandRadius - 1.5D ? islandEdge : islandCenter, 2);
+				if (rSq <= islandSq) {
+					// The island keeps the plaza look: themed stone center and a darker edge rim.
+					setAt(level, cursor, wx, floorY, wz, rSq > islandEdgeSq ? islandEdge : islandCenter);
 					continue;
 				}
 				if (isOnSpoke(dx, dz, islandRadius, spokeOuter)) {
-					level.setBlock(column, spokeBlock, 2);
+					setAt(level, cursor, wx, floorY, wz, spokeBlock);
 					continue;
 				}
-				for (int depth = 0; depth > -GamesConfig.LAKE_DEPTH; depth--) {
-					level.setBlock(column.offset(0, depth, 0), water, 2);
+				cursor.set(wx, floorY, wz);
+				level.setBlock(cursor, water, 2);
+				for (int depth = 1; depth < GamesConfig.LAKE_DEPTH; depth++) {
+					cursor.setY(floorY - depth);
+					level.setBlock(cursor, water, 2);
 				}
-				level.setBlock(column.offset(0, -GamesConfig.LAKE_DEPTH, 0), lakeBedBlock(theme, random), 2);
-			}
-		}
-		// Remove any plants above the water or beach (the flat base was cleared earlier).
-		double clearRadius = lakeRadius + GamesConfig.LAKE_BEACH_WIDTH;
-		for (int dx = -range; dx <= range; dx++) {
-			for (int dz = -range; dz <= range; dz++) {
-				double r = Math.sqrt(dx * dx + dz * dz);
-				if (r <= clearRadius) {
-					level.setBlock(new BlockPos(cx + dx, floorY + 1, cz + dz), air, 2);
-				}
+				cursor.set(wx, floorY - GamesConfig.LAKE_DEPTH, wz);
+				level.setBlock(cursor, lakeBedBlock(theme, random), 2);
 			}
 		}
 		// The Cornucopia sits on the central island, with its chests around it.
@@ -250,38 +284,58 @@ public final class ArenaCenterBuilder {
 		int floorY = floorCenter.getY();
 		double inner = settings.plazaRadius() + 1.0D;
 		double outer = settings.forestInnerRadius() - 0.5D;
-		int range = (int) Math.ceil(outer);
 		Block[] palette = flowerPalette(theme);
+		BlockState[] paletteStates = new BlockState[palette.length];
+		for (int i = 0; i < palette.length; i++) {
+			paletteStates[i] = palette[i].defaultBlockState();
+		}
 		BlockState grass = Blocks.GRASS_BLOCK.defaultBlockState();
 		BlockState air = Blocks.AIR.defaultBlockState();
 		BlockState shortGrass = Blocks.SHORT_GRASS.defaultBlockState();
-		double sectors = 12.0D;
-		double sectorSize = TWO_PI / sectors;
+		double sectorSize = TWO_PI / 12.0D;
+		double innerSq = inner * inner;
+		double outerSq = outer * outer;
+		BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
 
-		for (int dx = -range; dx <= range; dx++) {
-			for (int dz = -range; dz <= range; dz++) {
-				double r = Math.sqrt(dx * dx + dz * dz);
-				if (r < inner || r > outer) {
+		for (int dx = -(int) Math.ceil(outer); dx <= (int) Math.ceil(outer); dx++) {
+			double dxSq = (double) dx * dx;
+			if (dxSq > outerSq) {
+				continue;
+			}
+			double outerRemaining = outerSq - dxSq;
+			if (outerRemaining < 0.0D) {
+				continue;
+			}
+			int dzMax = (int) Math.sqrt(outerRemaining);
+			double innerRemaining = innerSq - dxSq;
+			int dzMin = innerRemaining > 0.0D ? (int) Math.ceil(Math.sqrt(innerRemaining)) : 0;
+			for (int dz = -dzMax; dz <= dzMax; dz++) {
+				if (Math.abs(dz) < dzMin) {
 					continue;
 				}
-				BlockPos groundPos = new BlockPos(cx + dx, floorY, cz + dz);
-				level.setBlock(groundPos, grass, 2);
-				BlockPos plantPos = groundPos.above();
+				double rSq = dxSq + (double) dz * dz;
+				if (rSq < innerSq || rSq > outerSq) {
+					continue;
+				}
+				double r = Math.sqrt(rSq);
+				int wx = cx + dx;
+				int wz = cz + dz;
+				setAt(level, cursor, wx, floorY, wz, grass);
+				int plantY = floorY + 1;
 				// A green ray every fourth sector, like paths between the flower beds.
 				double angle = Math.atan2(dz, dx);
 				int sector = Math.floorMod((int) Math.floor((angle + Math.PI) / sectorSize), 12);
-				double bandPos = (r - inner) / 3.0D;
-				int band = (int) Math.floor(bandPos);
+				int band = (int) Math.floor((r - inner) / 3.0D);
 				if (sector % 4 == 3 || band % 4 == 3) {
-					level.setBlock(plantPos, (sector + band) % 2 == 0 ? shortGrass : air, 2);
+					setAt(level, cursor, wx, plantY, wz, (sector + band) % 2 == 0 ? shortGrass : air);
 					continue;
 				}
 				if ((dx * 3 + dz * 5 + band * 7) % 11 == 0) {
-					level.setBlock(plantPos, shortGrass, 2);
+					setAt(level, cursor, wx, plantY, wz, shortGrass);
 					continue;
 				}
-				int colorIndex = Math.floorMod(sector + (band / 2) * 3, palette.length);
-				level.setBlock(plantPos, palette[colorIndex].defaultBlockState(), 2);
+				int colorIndex = Math.floorMod(sector + (band / 2) * 3, paletteStates.length);
+				setAt(level, cursor, wx, plantY, wz, paletteStates[colorIndex]);
 			}
 		}
 	}
@@ -505,11 +559,10 @@ public final class ArenaCenterBuilder {
 	 * makes approaching tributes weave between the rings.
 	 */
 	public static boolean isMazeGateOpen(int dx, int dz, int ringIndex) {
-		double halfWidth = GamesConfig.MAZE_GATE_HALF_WIDTH;
 		if (Math.floorMod(ringIndex, 2) == 1) {
-			return Math.abs(Math.abs(dx) - Math.abs(dz)) <= halfWidth * Math.sqrt(2.0D);
+			return Math.abs(Math.abs(dx) - Math.abs(dz)) <= MAZE_DIAGONAL_GATE;
 		}
-		return Math.min(Math.abs(dx), Math.abs(dz)) <= halfWidth;
+		return Math.min(Math.abs(dx), Math.abs(dz)) <= GamesConfig.MAZE_GATE_HALF_WIDTH;
 	}
 
 	/** Wall block of the maze for this biome theme: leaves, sandstone or terracotta. */
@@ -660,6 +713,304 @@ public final class ArenaCenterBuilder {
 				level.setBlock(floorCenter.offset(px, dy, pz), benchState, 2);
 			}
 			level.setBlock(floorCenter.offset(px, 4, pz), light, 2);
+		}
+		return CornucopiaBuilder.placeCenterChests(level, floorCenter, random, settings);
+	}
+
+	// ======================================================================================
+	// Amphitheater: stepped stone seating, four gates and broken pillars
+	// ======================================================================================
+
+	/** Inner radius of the amphitheater seating, just outside the chest ring. */
+	public static double amphitheaterInnerRadius(MatchSettings settings) {
+		return Math.max(10.0D, settings.plazaRadius() + 0.5D);
+	}
+
+	/** Outer radius of the amphitheater seating, inside the platform and forest rings. */
+	public static double amphitheaterOuterRadius(MatchSettings settings) {
+		double inner = amphitheaterInnerRadius(settings);
+		double limit = Math.min(settings.platformRingRadius() - 4.5D, settings.forestInnerRadius() - 2.5D);
+		return Math.min(inner + 4.5D, Math.max(inner + 2.0D, limit));
+	}
+
+	/** True on the four cardinal gates through the amphitheater seating. */
+	public static boolean isAmphitheaterGateOpen(int dx, int dz) {
+		return Math.min(Math.abs(dx), Math.abs(dz)) <= NEW_STYLE_GATE_HALF_WIDTH;
+	}
+
+	private static List<BlockPos> buildAmphitheater(ServerLevel level, BlockPos floorCenter, RandomSource random,
+			MatchSettings settings, ArenaTheme theme) {
+		int cx = floorCenter.getX();
+		int cz = floorCenter.getZ();
+		int floorY = floorCenter.getY();
+		double inner = amphitheaterInnerRadius(settings);
+		double outer = amphitheaterOuterRadius(settings);
+		double tierWidth = Math.max(1.0D, (outer - inner) / 3.0D);
+		BlockState stone = themeStone(theme).defaultBlockState();
+		BlockState accent = themeAccent(theme).defaultBlockState();
+		BlockState light = themeLight(theme).defaultBlockState();
+		BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
+		double outerSq = outer * outer;
+		double mosaicInnerSq = (inner - 2.0D) * (inner - 2.0D);
+		double innerSq = inner * inner;
+
+		for (int dx = -(int) Math.ceil(outer); dx <= (int) Math.ceil(outer); dx++) {
+			double dxSq = (double) dx * dx;
+			if (dxSq > outerSq) {
+				continue;
+			}
+			int dzLimit = (int) Math.sqrt(outerSq - dxSq);
+			for (int dz = -dzLimit; dz <= dzLimit; dz++) {
+				double rSq = dxSq + (double) dz * dz;
+				if (rSq > outerSq) {
+					continue;
+				}
+				int wx = cx + dx;
+				int wz = cz + dz;
+				if (rSq >= mosaicInnerSq && rSq <= innerSq) {
+					// A checkered stone walkway around the chest ring.
+					setAt(level, cursor, wx, floorY, wz, ((dx + dz) & 1) == 0 ? accent : stone);
+					continue;
+				}
+				if (rSq <= innerSq || isAmphitheaterGateOpen(dx, dz)) {
+					continue;
+				}
+				double r = Math.sqrt(rSq);
+				int tier = Math.min(2, (int) ((r - inner) / tierWidth));
+				int height = 1 + tier;
+				for (int dy = 1; dy <= height; dy++) {
+					setAt(level, cursor, wx, floorY + dy, wz, dy == height ? accent : stone);
+				}
+			}
+		}
+
+		// Eight weathered pillars around the rim, with a light on the taller ones.
+		double pillarRadius = outer + 0.9D;
+		for (int i = 0; i < 8; i++) {
+			double angle = TWO_PI * (i + 0.5D) / 8.0D;
+			int px = (int) Math.round(Math.cos(angle) * pillarRadius);
+			int pz = (int) Math.round(Math.sin(angle) * pillarRadius);
+			int height = 3 + (i * 3 + random.nextInt(2)) % 3;
+			for (int dy = 1; dy <= height; dy++) {
+				setAt(level, cursor, cx + px, floorY + dy, cz + pz, dy == height ? accent : stone);
+			}
+			if (i % 2 == 0) {
+				setAt(level, cursor, cx + px, floorY + height + 1, cz + pz, light);
+			}
+		}
+		return CornucopiaBuilder.placeCenterChests(level, floorCenter, random, settings);
+	}
+
+	// ======================================================================================
+	// Crystal geode: open amethyst shell, crystal spires and a crystal floor rim
+	// ======================================================================================
+
+	/** Inner radius of the crystal geode shell, just outside the chest ring. */
+	public static double crystalGeodeInnerRadius(MatchSettings settings) {
+		return Math.max(10.5D, settings.plazaRadius() + 0.5D);
+	}
+
+	/** Outer radius of the crystal geode shell, inside the platform and forest rings. */
+	public static double crystalGeodeOuterRadius(MatchSettings settings) {
+		double inner = crystalGeodeInnerRadius(settings);
+		double limit = Math.min(settings.platformRingRadius() - 4.5D, settings.forestInnerRadius() - 2.5D);
+		return Math.min(inner + 3.0D, Math.max(inner + 1.5D, limit));
+	}
+
+	/** True on the four cardinal entrances to the crystal geode. */
+	public static boolean isCrystalGeodeGateOpen(int dx, int dz) {
+		return Math.min(Math.abs(dx), Math.abs(dz)) <= NEW_STYLE_GATE_HALF_WIDTH;
+	}
+
+	private static List<BlockPos> buildCrystalGeode(ServerLevel level, BlockPos floorCenter, RandomSource random,
+			MatchSettings settings, ArenaTheme theme) {
+		int cx = floorCenter.getX();
+		int cz = floorCenter.getZ();
+		int floorY = floorCenter.getY();
+		double inner = crystalGeodeInnerRadius(settings);
+		double outer = crystalGeodeOuterRadius(settings);
+		BlockState amethyst = Blocks.AMETHYST_BLOCK.defaultBlockState();
+		BlockState budding = Blocks.BUDDING_AMETHYST.defaultBlockState();
+		BlockState calcite = Blocks.CALCITE.defaultBlockState();
+		BlockState basalt = Blocks.SMOOTH_BASALT.defaultBlockState();
+		BlockState clusterUp = Blocks.AMETHYST_CLUSTER.defaultBlockState()
+				.setValue(AmethystClusterBlock.FACING, Direction.UP);
+		BlockState largeBudUp = Blocks.LARGE_AMETHYST_BUD.defaultBlockState()
+				.setValue(AmethystClusterBlock.FACING, Direction.UP);
+		BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
+		double outerSq = outer * outer;
+		double innerSq = inner * inner;
+		double rimInnerSq = (inner - 1.8D) * (inner - 1.8D);
+		double shellInnerEdgeSq = (outer - 1.0D) * (outer - 1.0D);
+
+		for (int dx = -(int) Math.ceil(outer); dx <= (int) Math.ceil(outer); dx++) {
+			double dxSq = (double) dx * dx;
+			if (dxSq > outerSq) {
+				continue;
+			}
+			int dzLimit = (int) Math.sqrt(outerSq - dxSq);
+			for (int dz = -dzLimit; dz <= dzLimit; dz++) {
+				double rSq = dxSq + (double) dz * dz;
+				if (rSq > outerSq) {
+					continue;
+				}
+				int wx = cx + dx;
+				int wz = cz + dz;
+				if (rSq >= rimInnerSq && rSq <= innerSq) {
+					// A calcite and amethyst mosaic rim around the open center.
+					setAt(level, cursor, wx, floorY, wz, ((dx + dz) & 1) == 0 ? calcite : amethyst);
+					continue;
+				}
+				if (rSq <= innerSq || isCrystalGeodeGateOpen(dx, dz)) {
+					continue;
+				}
+				boolean outerShell = rSq > shellInnerEdgeSq;
+				int height = 2 + (Math.floorMod(dx * 7 + dz * 11, 5) == 0 ? 1 : 0);
+				for (int dy = 1; dy <= height; dy++) {
+					BlockState state;
+					if (outerShell) {
+						state = ((dx + dz) & 1) == 0 ? basalt : calcite;
+					} else if (Math.floorMod(dx * 5 + dz * 3, 11) == 0) {
+						state = budding;
+					} else {
+						state = amethyst;
+					}
+					setAt(level, cursor, wx, floorY + dy, wz, state);
+				}
+			}
+		}
+
+		// Eight jagged crystal spires rising from the shell.
+		double spireRadius = inner + (outer - inner) * 0.55D;
+		for (int i = 0; i < 8; i++) {
+			double angle = TWO_PI * (i + 0.5D) / 8.0D;
+			int bx = (int) Math.round(Math.cos(angle) * spireRadius);
+			int bz = (int) Math.round(Math.sin(angle) * spireRadius);
+			int height = 4 + (i * 3 + random.nextInt(2)) % 3;
+			for (int ox = 0; ox <= 1; ox++) {
+				for (int oz = 0; oz <= 1; oz++) {
+					for (int dy = 1; dy <= height; dy++) {
+						setAt(level, cursor, cx + bx + ox, floorY + dy, cz + bz + oz,
+								dy == 1 ? calcite : amethyst);
+					}
+				}
+			}
+			setAt(level, cursor, cx + bx, floorY + height + 1, cz + bz,
+					i % 2 == 0 ? clusterUp : largeBudUp);
+		}
+
+		// A few crystal clusters on the floor rim, clear of the chest ring.
+		double clusterRadius = Math.max(inner - 1.6D, 9.5D);
+		for (int i = 0; i < 8; i++) {
+			double angle = TWO_PI * i / 8.0D + Math.PI / 8.0D;
+			int px = cx + (int) Math.round(Math.cos(angle) * clusterRadius);
+			int pz = cz + (int) Math.round(Math.sin(angle) * clusterRadius);
+			cursor.set(px, floorY + 1, pz);
+			if (level.getBlockState(cursor).isAir()) {
+				level.setBlock(cursor, i % 2 == 0 ? clusterUp : largeBudUp, 2);
+			}
+		}
+		return CornucopiaBuilder.placeCenterChests(level, floorCenter, random, settings);
+	}
+
+	// ======================================================================================
+	// Mushroom grove: giant glowing mushrooms and a mossy floor ring
+	// ======================================================================================
+
+	/** Number of giant mushrooms in a grove. */
+	public static int mushroomGroveCount() {
+		return MUSHROOM_GROVE_COUNT;
+	}
+
+	/** Radius of the ring of giant mushrooms, clear of the chest ring and platform ring. */
+	public static double mushroomGroveRadius(MatchSettings settings) {
+		double desired = Math.max(11.5D, settings.plazaRadius() + 1.0D);
+		double limit = Math.min(settings.platformRingRadius() - 4.5D, settings.forestInnerRadius() - 3.5D);
+		return Math.max(10.5D, Math.min(desired, limit));
+	}
+
+	private static List<BlockPos> buildMushroomGrove(ServerLevel level, BlockPos floorCenter, RandomSource random,
+			MatchSettings settings, ArenaTheme theme) {
+		int cx = floorCenter.getX();
+		int cz = floorCenter.getZ();
+		int floorY = floorCenter.getY();
+		double radius = mushroomGroveRadius(settings);
+		BlockState moss = Blocks.MOSS_BLOCK.defaultBlockState();
+		BlockState shroomlight = Blocks.SHROOMLIGHT.defaultBlockState();
+		BlockState stem = Blocks.MUSHROOM_STEM.defaultBlockState();
+		BlockState redCap = Blocks.RED_MUSHROOM_BLOCK.defaultBlockState();
+		BlockState brownCap = Blocks.BROWN_MUSHROOM_BLOCK.defaultBlockState();
+		BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
+
+		// A mossy floor ring with a few glowing spots, outside the chest ring.
+		double innerSq = (radius - 1.6D) * (radius - 1.6D);
+		double outerSq = radius * radius;
+		for (int dx = -(int) Math.ceil(radius); dx <= (int) Math.ceil(radius); dx++) {
+			double dxSq = (double) dx * dx;
+			if (dxSq > outerSq) {
+				continue;
+			}
+			int dzLimit = (int) Math.sqrt(outerSq - dxSq);
+			for (int dz = -dzLimit; dz <= dzLimit; dz++) {
+				double rSq = dxSq + (double) dz * dz;
+				if (rSq < innerSq || rSq > outerSq) {
+					continue;
+				}
+				BlockState state = Math.floorMod(dx * 5 + dz * 7, 13) == 0 ? shroomlight : moss;
+				setAt(level, cursor, cx + dx, floorY, cz + dz, state);
+			}
+		}
+
+		// A ring of tall glowing mushrooms, alternating red and brown caps.
+		double angleOffset = random.nextDouble() * TWO_PI;
+		int capY;
+		for (int i = 0; i < MUSHROOM_GROVE_COUNT; i++) {
+			double angle = angleOffset + TWO_PI * i / MUSHROOM_GROVE_COUNT;
+			int bx = cx + (int) Math.round(Math.cos(angle) * radius);
+			int bz = cz + (int) Math.round(Math.sin(angle) * radius);
+			int height = 5 + random.nextInt(3);
+			for (int dy = 1; dy <= height; dy++) {
+				setAt(level, cursor, bx, floorY + dy, bz, stem);
+			}
+			BlockState cap = i % 2 == 0 ? redCap : brownCap;
+			capY = floorY + height + 1;
+			// Wide underside with a glowing plus in the middle.
+			for (int ox = -2; ox <= 2; ox++) {
+				for (int oz = -2; oz <= 2; oz++) {
+					if (Math.abs(ox) == 2 && Math.abs(oz) == 2) {
+						continue;
+					}
+					BlockState state = Math.abs(ox) + Math.abs(oz) <= 1 ? shroomlight : cap;
+					setAt(level, cursor, bx + ox, capY, bz + oz, state);
+				}
+			}
+			// Smaller top layer and a single cap block at the peak.
+			for (int ox = -1; ox <= 1; ox++) {
+				for (int oz = -1; oz <= 1; oz++) {
+					setAt(level, cursor, bx + ox, capY + 1, bz + oz, cap);
+				}
+			}
+			setAt(level, cursor, bx, capY + 2, bz, cap);
+		}
+
+		// Small mushrooms and moss patches scattered around the ring.
+		for (int attempt = 0; attempt < 36; attempt++) {
+			double angle = random.nextDouble() * TWO_PI;
+			double r = Math.max(10.0D, radius - 2.5D + random.nextDouble() * 5.5D);
+			int px = cx + (int) Math.round(Math.cos(angle) * r);
+			int pz = cz + (int) Math.round(Math.sin(angle) * r);
+			cursor.set(px, floorY + 1, pz);
+			if (!level.getBlockState(cursor).isAir()) {
+				continue;
+			}
+			cursor.set(px, floorY, pz);
+			if (!level.getBlockState(cursor).isSolid()) {
+				continue;
+			}
+			BlockState plant = random.nextBoolean() ? Blocks.RED_MUSHROOM.defaultBlockState()
+					: Blocks.BROWN_MUSHROOM.defaultBlockState();
+			cursor.set(px, floorY + 1, pz);
+			level.setBlock(cursor, plant, 2);
 		}
 		return CornucopiaBuilder.placeCenterChests(level, floorCenter, random, settings);
 	}

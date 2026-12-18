@@ -62,6 +62,7 @@ import java.util.function.Predicate;
  * </ol>
  */
 public class TributeEntity extends PathfinderMob {
+	private static final TributeState[] STATES = TributeState.values();
 	private static final EntityDataAccessor<Byte> DATA_STATE = SynchedEntityData.defineId(TributeEntity.class, EntityDataSerializers.BYTE);
 	private static final EntityDataAccessor<Integer> DATA_SKIN_INDEX = SynchedEntityData.defineId(TributeEntity.class, EntityDataSerializers.INT);
 	private static final EntityDataAccessor<Integer> DATA_THROW_ANIM_AGE = SynchedEntityData.defineId(TributeEntity.class, EntityDataSerializers.INT);
@@ -71,6 +72,8 @@ public class TributeEntity extends PathfinderMob {
 	private final TributeBrain brain = TributeBrains.createConfigured();
 	/** Items the tribute is not wearing or holding (arrows, food, potions, spare bow/melee weapon). */
 	private final List<ItemStack> pack = new ArrayList<>();
+	/** Cached read-only view of {@link #pack}, so callers do not allocate a wrapper each time. */
+	private final List<ItemStack> packView = Collections.unmodifiableList(pack);
 
 	private Vec3 homePos = Vec3.ZERO;
 	private float homeYaw;
@@ -152,8 +155,7 @@ public class TributeEntity extends PathfinderMob {
 
 	public TributeState getTributeState() {
 		int ordinal = this.entityData.get(DATA_STATE) & 0xFF;
-		TributeState[] values = TributeState.values();
-		return values[Math.min(ordinal, values.length - 1)];
+		return STATES[Math.min(ordinal, STATES.length - 1)];
 	}
 
 	/**
@@ -276,6 +278,12 @@ public class TributeEntity extends PathfinderMob {
 		if (level().isClientSide()) {
 			return;
 		}
+		// TributeRoam calls this every tick: avoid resetting navigation and swim state when
+		// the tribute is already swimming to the same spot.
+		if (this.lakeSwimActive && isSwimming() && target.equals(this.lakeSwimTarget)) {
+			getMoveControl().setWantedPosition(target.x, target.y, target.z, speed);
+			return;
+		}
 		this.lakeSwimActive = true;
 		this.lakeSwimTarget = target;
 		getNavigation().stop();
@@ -287,6 +295,9 @@ public class TributeEntity extends PathfinderMob {
 	/** Stops the lake swim assist and clears any move-control target. */
 	public void stopLakeSwim() {
 		if (level().isClientSide()) {
+			return;
+		}
+		if (!this.lakeSwimActive && !isSwimming()) {
 			return;
 		}
 		this.lakeSwimActive = false;
@@ -358,9 +369,6 @@ public class TributeEntity extends PathfinderMob {
 		}
 		if (level().isClientSide() || isRemoved()) {
 			return;
-		}
-		if (level() instanceof ServerLevel serverLevel) {
-			TributeChests.tick(serverLevel);
 		}
 		TributeBow.cancelIfStale(this);
 
@@ -519,7 +527,7 @@ public class TributeEntity extends PathfinderMob {
 	}
 
 	public List<ItemStack> getPack() {
-		return Collections.unmodifiableList(pack);
+		return packView;
 	}
 
 	/** Adds a copy of {@code stack} to the pack, merging with matching stacks when possible. */
@@ -600,9 +608,12 @@ public class TributeEntity extends PathfinderMob {
 		double bestDamage = currentDamage;
 		for (int i = 0; i < pack.size(); i++) {
 			ItemStack stack = pack.get(i);
-			if (GamesConfig.isMeleeWeapon(stack) && GamesConfig.meleeDamage(stack) > bestDamage + 0.01D) {
-				bestDamage = GamesConfig.meleeDamage(stack);
-				bestIndex = i;
+			if (GamesConfig.isMeleeWeapon(stack)) {
+				double damage = GamesConfig.meleeDamage(stack);
+				if (damage > bestDamage + 0.01D) {
+					bestDamage = damage;
+					bestIndex = i;
+				}
 			}
 		}
 		if (bestIndex < 0) {

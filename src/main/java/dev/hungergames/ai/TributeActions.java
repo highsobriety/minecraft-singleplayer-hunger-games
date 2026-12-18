@@ -201,7 +201,8 @@ public final class TributeActions {
 		chest.setItem(bestSlot, remaining.isEmpty() ? ItemStack.EMPTY : remaining);
 		chest.setChanged();
 
-		TributeLootPolicy.collect(tribute, taken.copy());
+		// collect() copies the stack where needed, so no extra copy is required here.
+		TributeLootPolicy.collect(tribute, taken);
 		tribute.level().playSound(null, tribute.getX(), tribute.getY(), tribute.getZ(),
 				SoundEvents.ITEM_PICKUP, SoundSource.HOSTILE, 0.35F, 1.1F + tribute.getRandom().nextFloat() * 0.3F);
 		TributeHooks.fireTributeLooted(tribute, pos.immutable(), taken);
@@ -427,6 +428,16 @@ public final class TributeActions {
 		return sprinting || awayX * awayX + awayZ * awayZ > 9.0D * 9.0D;
 	}
 
+	/** True when at least one throwing knife is in the pack; stops at the first knife. */
+	public static boolean hasThrowingKnife(TributeEntity tribute) {
+		for (ItemStack stack : tribute.getPack()) {
+			if (stack.is(ModItems.THROWING_KNIFE)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	/** Total throwing knives the tribute carries in its pack. */
 	public static int countThrowingKnives(TributeEntity tribute) {
 		int count = 0;
@@ -483,7 +494,7 @@ public final class TributeActions {
 		if (dist < WeaponConfig.THROWING_KNIFE_MIN_RANGE || dist > WeaponConfig.THROWING_KNIFE_MAX_RANGE) {
 			return false;
 		}
-		if (countThrowingKnives(tribute) <= 0) {
+		if (!hasThrowingKnife(tribute)) {
 			return false;
 		}
 		if (!tribute.getSensing().hasLineOfSight(target)) {

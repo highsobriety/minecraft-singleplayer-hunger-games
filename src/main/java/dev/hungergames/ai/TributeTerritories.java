@@ -18,8 +18,13 @@ public final class TributeTerritories {
 	public record Territory(Vec3 center, double radius, long expiresAt, boolean cornucopia) {
 		/** True when {@code pos} is inside the area, with an optional extra margin in blocks. */
 		public boolean contains(Vec3 pos, double margin) {
-			double dx = pos.x - center.x;
-			double dz = pos.z - center.z;
+			return contains(pos.x, pos.z, margin);
+		}
+
+		/** Coordinate check that avoids creating a vector for every scanned target. */
+		public boolean contains(double x, double z, double margin) {
+			double dx = x - center.x;
+			double dz = z - center.z;
 			double limit = radius + margin;
 			return dx * dx + dz * dz <= limit * limit;
 		}

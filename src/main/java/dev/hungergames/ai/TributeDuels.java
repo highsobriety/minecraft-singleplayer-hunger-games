@@ -15,6 +15,9 @@ import java.util.concurrent.ConcurrentHashMap;
  * <p>When two tributes hurt each other enough in a short time, they may both back off for a few
  * seconds to heal. During the break neither one targets the other. The break ends on its own, so
  * they can fight again afterwards. Uses level game time, so it needs no ticking or saving.</p>
+ *
+ * <p>Duel state is stored in both directions in a nested map, so checking whether a pair is on
+ * break is one lookup and does not create a temporary pair key for every target check.</p>
  */
 public final class TributeDuels {
 	private static final class DuelState {
@@ -23,17 +26,7 @@ public final class TributeDuels {
 		private long breakUntilTick;
 	}
 
-	private record Pair(UUID a, UUID b) {
-		Pair {
-			if (a.compareTo(b) > 0) {
-				UUID tmp = a;
-				a = b;
-				b = tmp;
-			}
-		}
-	}
-
-	private static final Map<Pair, DuelState> DUELS = new ConcurrentHashMap<>();
+	private static final Map<UUID, Map<UUID, DuelState>> DUELS = new ConcurrentHashMap<>();
 
 	private TributeDuels() {
 	}
@@ -60,8 +53,7 @@ public final class TributeDuels {
 			return;
 		}
 		long now = attacker.level().getGameTime();
-		Pair key = new Pair(attacker.getUUID(), victim.getUUID());
-		DuelState state = DUELS.computeIfAbsent(key, ignored -> new DuelState());
+		DuelState state = getOrCreateState(attacker.getUUID(), victim.getUUID());
 		if (state.breakUntilTick > now) {
 			return;
 		}
@@ -82,20 +74,25 @@ public final class TributeDuels {
 
 	/** True while the two tributes are taking a break from each other. */
 	public static boolean isOnBreak(TributeEntity first, TributeEntity second) {
-		if (first == null || second == null || first == second) {
+		if (first == null || second == null || first == second || DUELS.isEmpty()) {
 			return false;
 		}
-		long now = first.level().getGameTime();
-		Pair key = new Pair(first.getUUID(), second.getUUID());
-		DuelState state = DUELS.get(key);
+		UUID firstId = first.getUUID();
+		Map<UUID, DuelState> opponentMap = DUELS.get(firstId);
+		if (opponentMap == null) {
+			return false;
+		}
+		UUID secondId = second.getUUID();
+		DuelState state = opponentMap.get(secondId);
 		if (state == null) {
 			return false;
 		}
+		long now = first.level().getGameTime();
 		if (state.breakUntilTick > now) {
 			return true;
 		}
 		if (state.breakUntilTick != 0 && now - state.breakUntilTick > GamesConfig.DUEL_MEMORY_TICKS) {
-			DUELS.remove(key, state);
+			removePair(firstId, secondId, state);
 		}
 		return false;
 	}
@@ -106,35 +103,27 @@ public final class TributeDuels {
 	 */
 	@Nullable
 	public static TributeEntity findBreakPartner(TributeEntity tribute) {
-		if (tribute.isBloodthirsty()) {
+		if (tribute.isBloodthirsty() || DUELS.isEmpty()) {
+			return null;
+		}
+		UUID self = tribute.getUUID();
+		Map<UUID, DuelState> opponentMap = DUELS.get(self);
+		if (opponentMap == null || opponentMap.isEmpty()) {
 			return null;
 		}
 		long now = tribute.level().getGameTime();
-		UUID partnerId = null;
-		for (Map.Entry<Pair, DuelState> entry : DUELS.entrySet()) {
+		double search = GamesConfig.DUEL_BACK_OFF_DISTANCE + 16.0D;
+		for (Map.Entry<UUID, DuelState> entry : opponentMap.entrySet()) {
 			if (entry.getValue().breakUntilTick <= now) {
 				continue;
 			}
-			Pair pair = entry.getKey();
-			if (pair.a.equals(tribute.getUUID())) {
-				partnerId = pair.b;
-				break;
-			}
-			if (pair.b.equals(tribute.getUUID())) {
-				partnerId = pair.a;
-				break;
-			}
-		}
-		if (partnerId == null) {
-			return null;
-		}
-		UUID wanted = partnerId;
-		double search = GamesConfig.DUEL_BACK_OFF_DISTANCE + 16.0D;
-		for (TributeEntity other : tribute.level().getEntitiesOfClass(TributeEntity.class,
-				tribute.getBoundingBox().inflate(search),
-				other -> other.getUUID().equals(wanted))) {
-			if (other.isAlive() && other.getTributeState().isActive()) {
-				return other;
+			UUID wanted = entry.getKey();
+			for (TributeEntity other : tribute.level().getEntitiesOfClass(TributeEntity.class,
+					tribute.getBoundingBox().inflate(search),
+					other -> other.getUUID().equals(wanted))) {
+				if (other.isAlive() && other.getTributeState().isActive()) {
+					return other;
+				}
 			}
 		}
 		return null;
@@ -142,12 +131,57 @@ public final class TributeDuels {
 
 	/** Removes all duel memory of a tribute, for example when it dies. */
 	public static void remove(TributeEntity tribute) {
-		UUID id = tribute.getUUID();
-		DUELS.keySet().removeIf(pair -> pair.a.equals(id) || pair.b.equals(id));
+		if (tribute == null) {
+			return;
+		}
+		UUID self = tribute.getUUID();
+		Map<UUID, DuelState> opponents = DUELS.remove(self);
+		if (opponents == null) {
+			return;
+		}
+		for (UUID other : opponents.keySet()) {
+			Map<UUID, DuelState> otherMap = DUELS.get(other);
+			if (otherMap != null) {
+				otherMap.remove(self);
+				if (otherMap.isEmpty()) {
+					DUELS.remove(other, otherMap);
+				}
+			}
+		}
 	}
 
 	/** Clears every duel memory, for example between matches. */
 	public static void clear() {
 		DUELS.clear();
+	}
+
+	private static DuelState getOrCreateState(UUID firstId, UUID secondId) {
+		Map<UUID, DuelState> firstMap = DUELS.computeIfAbsent(firstId, ignored -> new ConcurrentHashMap<>());
+		DuelState state = firstMap.get(secondId);
+		if (state != null) {
+			return state;
+		}
+		DuelState fresh = new DuelState();
+		DuelState existing = firstMap.putIfAbsent(secondId, fresh);
+		state = existing != null ? existing : fresh;
+		DUELS.computeIfAbsent(secondId, ignored -> new ConcurrentHashMap<>()).putIfAbsent(firstId, state);
+		return state;
+	}
+
+	private static void removePair(UUID firstId, UUID secondId, DuelState expected) {
+		Map<UUID, DuelState> firstMap = DUELS.get(firstId);
+		if (firstMap != null) {
+			firstMap.remove(secondId, expected);
+			if (firstMap.isEmpty()) {
+				DUELS.remove(firstId, firstMap);
+			}
+		}
+		Map<UUID, DuelState> secondMap = DUELS.get(secondId);
+		if (secondMap != null) {
+			secondMap.remove(firstId, expected);
+			if (secondMap.isEmpty()) {
+				DUELS.remove(secondId, secondMap);
+			}
+		}
 	}
 }

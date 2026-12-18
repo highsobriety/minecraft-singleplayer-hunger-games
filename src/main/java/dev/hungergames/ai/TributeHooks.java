@@ -71,6 +71,9 @@ public final class TributeHooks {
 	}
 
 	public static boolean isHostileTarget(TributeEntity attacker, LivingEntity candidate) {
+		if (TARGET_FILTERS.isEmpty()) {
+			return true;
+		}
 		for (TargetFilter filter : TARGET_FILTERS) {
 			if (!filter.isHostileTarget(attacker, candidate)) {
 				return false;
@@ -80,49 +83,72 @@ public final class TributeHooks {
 	}
 
 	public static void fireGamesStarted(MinecraftServer server, BlockPos center) {
+		if (LISTENERS.isEmpty()) {
+			return;
+		}
 		for (Listener listener : LISTENERS) {
 			listener.onGamesStarted(server, center);
 		}
 	}
 
 	public static void fireCountdownSecond(MinecraftServer server, int secondsLeft) {
+		if (LISTENERS.isEmpty()) {
+			return;
+		}
 		for (Listener listener : LISTENERS) {
 			listener.onCountdownSecond(server, secondsLeft);
 		}
 	}
 
 	public static void fireHuntingStarted(MinecraftServer server, BlockPos center) {
+		if (LISTENERS.isEmpty()) {
+			return;
+		}
 		for (Listener listener : LISTENERS) {
 			listener.onHuntingStarted(server, center);
 		}
 	}
 
 	public static void fireStateChanged(TributeEntity tribute, TributeState from, TributeState to) {
+		if (LISTENERS.isEmpty()) {
+			return;
+		}
 		for (Listener listener : LISTENERS) {
 			listener.onStateChanged(tribute, from, to);
 		}
 	}
 
 	public static void fireTributeLooted(TributeEntity tribute, BlockPos chestPos, ItemStack taken) {
-		ItemStack copy = taken.copy();
+		if (LISTENERS.isEmpty()) {
+			return;
+		}
 		for (Listener listener : LISTENERS) {
-			listener.onTributeLooted(tribute, chestPos, copy.copy());
+			listener.onTributeLooted(tribute, chestPos, taken.copy());
 		}
 	}
 
 	public static void fireTributeAttack(TributeEntity attacker, LivingEntity victim, float damage) {
+		if (LISTENERS.isEmpty()) {
+			return;
+		}
 		for (Listener listener : LISTENERS) {
 			listener.onTributeAttack(attacker, victim, damage);
 		}
 	}
 
 	public static void fireTributeDied(TributeEntity tribute, DamageSource source) {
+		if (LISTENERS.isEmpty()) {
+			return;
+		}
 		for (Listener listener : LISTENERS) {
 			listener.onTributeDied(tribute, source);
 		}
 	}
 
 	public static void fireGamesEnded(MinecraftServer server, boolean playerWon) {
+		if (LISTENERS.isEmpty()) {
+			return;
+		}
 		for (Listener listener : LISTENERS) {
 			listener.onGamesEnded(server, playerWon);
 		}

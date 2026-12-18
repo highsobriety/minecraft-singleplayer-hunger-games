@@ -28,6 +28,10 @@ public final class TributeRoam {
 	/** Lake route: swim straight to the central island instead of a spoke. */
 	public static final int LAKE_ROUTE_DIRECT = -1;
 
+	/** Fan of angles tried when a straight waypoint hits water, a tree or a steep slope. */
+	private static final double[] WAYPOINT_OFFSETS = {0.0D, 0.35D, -0.35D, 0.7D, -0.7D, 1.05D, -1.05D,
+			1.4D, -1.4D, 1.75D, -1.75D, 2.1D, -2.1D, 2.5D, -2.5D, 3.0D, -3.0D};
+
 	private TributeRoam() {
 	}
 
@@ -76,10 +80,13 @@ public final class TributeRoam {
 			}
 		}
 		top = Math.min(top, level.getMaxBuildHeight() - 2);
-		Integer best = null;
-		for (int y = bottom + 1; y <= top; y++) {
-			BlockPos stand = new BlockPos(x, y, z);
-			BlockState above = level.getBlockState(stand);
+		// Scan down from the top and return the first safe spot. The old upward scan checked
+		// every block from the world floor to the surface on each call, even after it had a
+		// valid spot; the surface is the highest valid spot either way.
+		BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
+		for (int y = top; y > bottom; y--) {
+			cursor.set(x, y, z);
+			BlockState above = level.getBlockState(cursor);
 			if (!above.getFluidState().isEmpty()) {
 				continue;
 			}
@@ -89,7 +96,8 @@ public final class TributeRoam {
 			if (!above.isAir() && !above.canBeReplaced() && above.isSolid()) {
 				continue;
 			}
-			BlockState ground = level.getBlockState(stand.below());
+			cursor.set(x, y - 1, z);
+			BlockState ground = level.getBlockState(cursor);
 			if (!ground.getFluidState().isEmpty() || !ground.isSolid()) {
 				continue;
 			}
@@ -97,9 +105,9 @@ public final class TributeRoam {
 					|| ArenaDome.isDomeBlock(ground)) {
 				continue;
 			}
-			best = y;
+			return y;
 		}
-		return best;
+		return null;
 	}
 
 	/**
@@ -109,11 +117,16 @@ public final class TributeRoam {
 	@Nullable
 	public static Vec3 pickWalkable(ServerLevel level, BlockPos center, RandomSource random,
 			double minRadius, double maxRadius) {
+		double lo = Math.max(0.0D, minRadius);
+		double hi = Math.max(lo, maxRadius);
+		double centerX = center.getX() + 0.5D;
+		double centerZ = center.getZ() + 0.5D;
+		double radiusSpan = hi * hi - lo * lo;
 		for (int attempt = 0; attempt < 16; attempt++) {
-			double[] horizontal = sampleHorizontal(random, center.getX() + 0.5D, center.getZ() + 0.5D,
-					minRadius, maxRadius);
-			int x = Mth.floor(horizontal[0]);
-			int z = Mth.floor(horizontal[1]);
+			double radius = Math.sqrt(lo * lo + random.nextDouble() * radiusSpan);
+			double angle = random.nextDouble() * Math.PI * 2.0D;
+			int x = Mth.floor(centerX + Math.cos(angle) * radius);
+			int z = Mth.floor(centerZ + Math.sin(angle) * radius);
 			Integer y = surfaceY(level, x, z);
 			if (y != null) {
 				return new Vec3(x + 0.5D, y, z + 0.5D);
@@ -256,12 +269,12 @@ public final class TributeRoam {
 			// so a lake, tree or slope on the line does not leave the tribute with no path.
 			double baseAngle = Math.atan2(dz, dx);
 			double step = Math.min(maxStep, horizontal);
-			double[] offsets = {0.0D, 0.35D, -0.35D, 0.7D, -0.7D, 1.05D, -1.05D,
-					1.4D, -1.4D, 1.75D, -1.75D, 2.1D, -2.1D, 2.5D, -2.5D, 3.0D, -3.0D};
-			for (double offset : offsets) {
+			double originX = tribute.getX();
+			double originZ = tribute.getZ();
+			for (double offset : WAYPOINT_OFFSETS) {
 				double angle = baseAngle + offset;
-				double px = tribute.getX() + Math.cos(angle) * step;
-				double pz = tribute.getZ() + Math.sin(angle) * step;
+				double px = originX + Math.cos(angle) * step;
+				double pz = originZ + Math.sin(angle) * step;
 				Integer surface = surfaceY(level, Mth.floor(px), Mth.floor(pz));
 				if (surface == null) {
 					continue;

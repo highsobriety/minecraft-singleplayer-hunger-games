@@ -80,7 +80,9 @@ public final class TributeChests {
 		boolean wasEmpty = chest.users.isEmpty();
 		chest.users.add(id);
 		chest.lastUsedTick = now;
-		BY_TRIBUTE.put(id, key);
+		if (previous == null || !previous.equals(key)) {
+			BY_TRIBUTE.put(id, key);
+		}
 
 		if (wasEmpty) {
 			sendLid(level, key, true);

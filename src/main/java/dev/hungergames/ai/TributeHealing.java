@@ -58,6 +58,9 @@ public final class TributeHealing {
 
 	/** Advances an active heal by one tick and applies the effect when the timer reaches zero. */
 	public static Status tick(TributeEntity tribute) {
+		if (ACTIVE.isEmpty()) {
+			return Status.NONE;
+		}
 		Session session = ACTIVE.get(tribute.getUUID());
 		if (session == null) {
 			return Status.NONE;
@@ -75,7 +78,7 @@ public final class TributeHealing {
 	}
 
 	public static boolean isHealing(TributeEntity tribute) {
-		return tribute != null && ACTIVE.containsKey(tribute.getUUID());
+		return tribute != null && !ACTIVE.isEmpty() && ACTIVE.containsKey(tribute.getUUID());
 	}
 
 	/** Ticks left before the active heal finishes, or 0 when not healing. */

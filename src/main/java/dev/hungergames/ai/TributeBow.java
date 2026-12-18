@@ -84,7 +84,7 @@ public final class TributeBow {
 			return Status.NONE;
 		}
 		UUID id = tribute.getUUID();
-		Draw draw = DRAWS.get(id);
+		Draw draw = DRAWS.isEmpty() ? null : DRAWS.get(id);
 		if (draw == null) {
 			return Status.NONE;
 		}
@@ -107,7 +107,7 @@ public final class TributeBow {
 	 * or running away, or when the bow is no longer in its hand.
 	 */
 	public static void cancelIfStale(TributeEntity tribute) {
-		if (tribute == null || tribute.level().isClientSide()) {
+		if (tribute == null || DRAWS.isEmpty() || tribute.level().isClientSide()) {
 			return;
 		}
 		Draw draw = DRAWS.get(tribute.getUUID());
@@ -145,7 +145,9 @@ public final class TributeBow {
 		if (tribute == null) {
 			return;
 		}
-		DRAWS.remove(tribute.getUUID());
+		if (!DRAWS.isEmpty()) {
+			DRAWS.remove(tribute.getUUID());
+		}
 		if (!tribute.level().isClientSide() && tribute.isUsingItem()
 				&& tribute.getUseItem().getItem() instanceof BowItem) {
 			tribute.stopUsingItem();
@@ -153,7 +155,7 @@ public final class TributeBow {
 	}
 
 	public static boolean isDrawing(TributeEntity tribute) {
-		return tribute != null && DRAWS.containsKey(tribute.getUUID());
+		return tribute != null && !DRAWS.isEmpty() && DRAWS.containsKey(tribute.getUUID());
 	}
 
 	/** Forgets all active draws. Use when the server changes world or in tests. */

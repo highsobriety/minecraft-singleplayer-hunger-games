@@ -21,20 +21,58 @@ import java.util.List;
 
 /**
  * Optional random structures around the arena: wooden huts, stone watchtowers, ruins, a camp,
- * a shrine and giant trees. Each structure is rolled at random and may hold a loot chest.
+ * a shrine and giant trees, plus the rare small volcano and the rare ruined ghost town.
+ * Each structure is rolled at random and may hold a loot chest.
  * A few small traps (TNT pressure plate, lava pit or water pit) also spawn near the dome edge.
  * Chests placed here are added to the match chest list, so tributes can loot them too.
  *
  * <p>Structures sit outside the main arena (the flat base with the platforms and the Cornucopia),
  * in the natural ring of surrounding land between the base edge and the dome. They keep clear of
  * the dome shell and each other, and every site gets a small pad so it sits on the natural
- * terrain. Turned on by the "Structures" option in the Horn menu.</p>
+ * terrain. The rare volcano and ghost town get a bigger pad and need more space around them.
+ * Turned on by the "Structures" option in the Horn menu.</p>
  */
 public final class ArenaStructures {
-	/** How many ticks worth of structure layouts exist; used only for picking randomly. */
-	private static final int TYPE_COUNT = 6;
-	/** Half-width of the pad prepared under every structure (7x7). */
+	/** Normal structure layouts: hut, tower, ruin, giant tree, camp, shrine. */
+	private static final StructureKind[] NORMAL_KINDS = {
+			StructureKind.HUT, StructureKind.TOWER, StructureKind.RUIN,
+			StructureKind.GIANT_TREE, StructureKind.CAMP, StructureKind.SHRINE
+	};
+	/** Half-width of the pad prepared under a normal structure (7x7). */
 	private static final int SITE_HALF = 3;
+
+	/** All random structure layouts. Rare kinds have larger footprints and their own chance. */
+	public enum StructureKind {
+		HUT(3),
+		TOWER(3),
+		RUIN(3),
+		GIANT_TREE(3),
+		CAMP(3),
+		SHRINE(3),
+		VOLCANO(7),
+		GHOST_TOWN(7);
+
+		private final int halfSize;
+
+		StructureKind(int halfSize) {
+			this.halfSize = halfSize;
+		}
+
+		/** Half-width of the pad and footprint of this structure. */
+		public int halfSize() {
+			return halfSize;
+		}
+
+		/** True for the two rare landmark layouts. */
+		public boolean isRare() {
+			return this == VOLCANO || this == GHOST_TOWN;
+		}
+	}
+
+	/** A placed structure with its kind, so larger layouts keep extra clearance from neighbors. */
+	private record Site(BlockPos pos, StructureKind kind) {
+	}
+
 	/** Half-width of the pad prepared under every trap (5x5). */
 	private static final int TRAP_SITE_HALF = 2;
 	/** Number of trap layouts: TNT pressure plate, lava pit, water pit. */
@@ -78,6 +116,26 @@ public final class ArenaStructures {
 		return Math.max(minStructureRadius(settings), maxTrapRadius(settings) - GamesConfig.TRAP_EDGE_WIDTH);
 	}
 
+	/** Picks a random structure kind: rare volcano or ghost town, otherwise one of the six common kinds. */
+	public static StructureKind chooseStructureType(RandomSource random) {
+		double roll = random.nextDouble();
+		double volcano = Math.max(0.0D, GamesConfig.STRUCTURE_VOLCANO_CHANCE);
+		double ghostTown = Math.max(0.0D, GamesConfig.STRUCTURE_GHOST_TOWN_CHANCE);
+		if (roll < volcano) {
+			return StructureKind.VOLCANO;
+		}
+		if (roll < volcano + ghostTown) {
+			return StructureKind.GHOST_TOWN;
+		}
+		return NORMAL_KINDS[random.nextInt(NORMAL_KINDS.length)];
+	}
+
+	/** Minimum center distance between two structure kinds so their pads never overlap. */
+	public static double minSeparation(StructureKind first, StructureKind second) {
+		return Math.max(GamesConfig.STRUCTURE_SPACING,
+				first.halfSize() + second.halfSize() + 2.0D);
+	}
+
 	/**
 	 * Places random structures when {@link MatchSettings#structures()} is true.
 	 *
@@ -90,7 +148,7 @@ public final class ArenaStructures {
 			return chests;
 		}
 		int target = structureTarget(settings);
-		List<BlockPos> placed = new ArrayList<>();
+		List<Site> placed = new ArrayList<>();
 		double minRadius = minStructureRadius(settings);
 		double maxRadius = maxStructureRadius(settings);
 		if (maxRadius <= minRadius + 2.0D) {
@@ -102,34 +160,40 @@ public final class ArenaStructures {
 		double sector = Math.PI * 2.0D / target;
 		for (int i = 0; i < target; i++) {
 			double sectorAngle = offset + i * sector;
+			StructureKind kind = chooseStructureType(random);
 			for (int attempt = 0; attempt < 80; attempt++) {
 				double angle = sectorAngle + (random.nextDouble() - 0.5D) * sector * 0.8D;
 				double radius = sampleAreaRadius(random, minRadius, maxRadius);
 				int dx = (int) Math.round(Math.cos(angle) * radius);
 				int dz = (int) Math.round(Math.sin(angle) * radius);
-				if (tooCloseToStructure(placed, floorCenter, dx, dz)) {
+				if (tooCloseToStructure(placed, floorCenter, dx, dz, kind)) {
 					continue;
 				}
 				BlockPos base = findGround(level, floorCenter, dx, dz);
 				if (base == null) {
 					continue;
 				}
-				// Prepare a small pad and clear the footprint so the structure sits on natural ground.
-				prepareSite(level, base, theme);
-				int type = random.nextInt(TYPE_COUNT);
-				switch (type) {
-					case 0 -> buildHut(level, base, random, chests);
-					case 1 -> buildTower(level, base, random, chests);
-					case 2 -> buildRuin(level, base, random, chests);
-					case 3 -> buildGiantTree(level, base, random, theme, chests);
-					case 4 -> buildCamp(level, base, random, chests);
-					default -> buildShrine(level, base, random, chests);
+				// Prepare a pad and clear the footprint so the structure sits on natural ground.
+				prepareSite(level, base, theme, kind.halfSize());
+				switch (kind) {
+					case HUT -> buildHut(level, base, random, chests);
+					case TOWER -> buildTower(level, base, random, chests);
+					case RUIN -> buildRuin(level, base, random, chests);
+					case GIANT_TREE -> buildGiantTree(level, base, random, theme, chests);
+					case CAMP -> buildCamp(level, base, random, chests);
+					case SHRINE -> buildShrine(level, base, random, chests);
+					case VOLCANO -> buildVolcano(level, base, random, chests);
+					case GHOST_TOWN -> buildGhostTown(level, base, random, chests);
 				}
-				placed.add(base.immutable());
+				placed.add(new Site(base.immutable(), kind));
 				break;
 			}
 		}
-		placeTraps(level, floorCenter, random, settings, theme, placed);
+		List<BlockPos> structurePositions = new ArrayList<>(placed.size());
+		for (Site site : placed) {
+			structurePositions.add(site.pos());
+		}
+		placeTraps(level, floorCenter, random, settings, theme, structurePositions);
 		return chests;
 	}
 
@@ -163,8 +227,19 @@ public final class ArenaStructures {
 		return null;
 	}
 
-	private static boolean tooCloseToStructure(List<BlockPos> placed, BlockPos floorCenter, int dx, int dz) {
-		return tooClose(placed, floorCenter.getX() + dx, floorCenter.getZ() + dz, GamesConfig.STRUCTURE_SPACING);
+	private static boolean tooCloseToStructure(List<Site> placed, BlockPos floorCenter, int dx, int dz,
+			StructureKind kind) {
+		int x = floorCenter.getX() + dx;
+		int z = floorCenter.getZ() + dz;
+		for (Site site : placed) {
+			double spacing = minSeparation(kind, site.kind());
+			double ddx = site.pos().getX() - x;
+			double ddz = site.pos().getZ() - z;
+			if (ddx * ddx + ddz * ddz < spacing * spacing) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	private static boolean tooClose(List<BlockPos> placed, int x, int z, double spacing) {
@@ -179,15 +254,15 @@ public final class ArenaStructures {
 		return false;
 	}
 
-	/** Clears plants, leaves and logs above the site and builds a small pad under the structure. */
-	private static void prepareSite(ServerLevel level, BlockPos base, ArenaTheme theme) {
+	/** Clears plants, leaves and logs above the site and builds a flat pad under the structure. */
+	private static void prepareSite(ServerLevel level, BlockPos base, ArenaTheme theme, int halfSize) {
 		BlockState air = Blocks.AIR.defaultBlockState();
 		BlockState pad = theme.groundBlock().defaultBlockState();
 		BlockState filler = theme.fillerBlock().defaultBlockState();
-		for (int ox = -SITE_HALF; ox <= SITE_HALF; ox++) {
-			for (int oz = -SITE_HALF; oz <= SITE_HALF; oz++) {
+		for (int ox = -halfSize; ox <= halfSize; ox++) {
+			for (int oz = -halfSize; oz <= halfSize; oz++) {
 				// A flat pad at ground level so walls never float over slopes.
-				level.setBlock(base.offset(ox, 0, oz), pad, 2);
+				setIfChanged(level, base.offset(ox, 0, oz), pad);
 				for (int below = 1; below <= 3; below++) {
 					BlockPos fillPos = base.offset(ox, -below, oz);
 					if (level.getBlockState(fillPos).isAir()) {
@@ -204,8 +279,15 @@ public final class ArenaStructures {
 		}
 	}
 
+	/** Sets a block only when its state changes, so repeated layout writes skip extra block updates. */
+	private static void setIfChanged(ServerLevel level, BlockPos pos, BlockState state) {
+		if (level.getBlockState(pos) != state) {
+			level.setBlock(pos, state, 2);
+		}
+	}
+
 	private static void set(ServerLevel level, BlockPos base, int ox, int oy, int oz, BlockState state) {
-		level.setBlock(base.offset(ox, oy, oz), state, 2);
+		setIfChanged(level, base.offset(ox, oy, oz), state);
 	}
 
 	// ======================================================================================
@@ -262,7 +344,7 @@ public final class ArenaStructures {
 		BlockState filler = theme.fillerBlock().defaultBlockState();
 		for (int ox = -TRAP_SITE_HALF; ox <= TRAP_SITE_HALF; ox++) {
 			for (int oz = -TRAP_SITE_HALF; oz <= TRAP_SITE_HALF; oz++) {
-				level.setBlock(base.offset(ox, 0, oz), pad, 2);
+				setIfChanged(level, base.offset(ox, 0, oz), pad);
 				for (int below = 1; below <= 3; below++) {
 					BlockPos fillPos = base.offset(ox, -below, oz);
 					if (level.getBlockState(fillPos).isAir()) {
@@ -584,5 +666,240 @@ public final class ArenaStructures {
 		}
 		placeChest(level, base, 0, 2, 0, random, chests, GamesConfig.STRUCTURE_CHEST_CHANCE);
 		placeChest(level, base, 1, 2, 1, random, chests, GamesConfig.STRUCTURE_SECOND_CHEST_CHANCE);
+	}
+
+	// ======================================================================================
+	// Rare landmark structures: small volcano and ruined ghost town
+	// ======================================================================================
+
+	/**
+	 * A small volcano (15x15 pad): a tuff, basalt and stone cone with a crater lava pool,
+	 * a narrow walled lava channel that pours down the east side, and a rimmed 3x3 lava pool
+	 * at the foot. All lava is enclosed by stone, basalt and obsidian walls so it stays inside
+	 * the site and never reaches the dome. A chest sits on a safe stone ledge on the west side.
+	 */
+	private static void buildVolcano(ServerLevel level, BlockPos base, RandomSource random, List<BlockPos> chests) {
+		BlockState stone = Blocks.STONE.defaultBlockState();
+		BlockState tuff = Blocks.TUFF.defaultBlockState();
+		BlockState basalt = Blocks.BASALT.defaultBlockState();
+		BlockState smoothBasalt = Blocks.SMOOTH_BASALT.defaultBlockState();
+		BlockState blackstone = Blocks.BLACKSTONE.defaultBlockState();
+		BlockState andesite = Blocks.ANDESITE.defaultBlockState();
+		BlockState cobble = Blocks.COBBLESTONE.defaultBlockState();
+		BlockState obsidian = Blocks.OBSIDIAN.defaultBlockState();
+		BlockState magma = Blocks.MAGMA_BLOCK.defaultBlockState();
+		BlockState air = Blocks.AIR.defaultBlockState();
+		BlockState lava = Blocks.LAVA.defaultBlockState();
+		BlockState[] conePalette = {stone, tuff, basalt, andesite, smoothBasalt, blackstone};
+		int height = 6 + random.nextInt(2);
+		int craterY = height - 2;
+		double coneRadius = 5.4D;
+
+		// Solid cinder cone with a magma-flecked base and a rounded top.
+		for (int dx = -6; dx <= 6; dx++) {
+			for (int dz = -6; dz <= 6; dz++) {
+				double dist = Math.sqrt((double) dx * dx + (double) dz * dz);
+				if (dist > coneRadius) {
+					continue;
+				}
+				int top = 1 + (int) Math.round((height - 1) * (1.0D - dist / coneRadius));
+				if (top < 1) {
+					top = 1;
+				}
+				for (int y = 1; y <= top; y++) {
+					boolean surface = y == top;
+					BlockState state = surface && dist > coneRadius - 0.9D
+							&& Math.floorMod(dx * 3 + dz * 5 + height, 7) == 0
+							? magma : conePalette[Math.floorMod(dx * 3 + dz * 5 + y * 2, conePalette.length)];
+					set(level, base, dx, y, dz, state);
+				}
+			}
+		}
+
+		// Crater cavity: a 3x3 bowl with a raised rim around it.
+		for (int dx = -1; dx <= 1; dx++) {
+			for (int dz = -1; dz <= 1; dz++) {
+				for (int y = craterY + 1; y <= height + 2; y++) {
+					set(level, base, dx, y, dz, air);
+				}
+			}
+		}
+		for (int dx = -2; dx <= 2; dx++) {
+			for (int dz = -2; dz <= 2; dz++) {
+				if (Math.max(Math.abs(dx), Math.abs(dz)) != 2) {
+					continue;
+				}
+				if (dx == 2 && dz == 0) {
+					continue; // Outlet notch for the lava pour.
+				}
+				boolean corner = Math.abs(dx) == 2 && Math.abs(dz) == 2;
+				for (int y = 1; y <= craterY + 1; y++) {
+					BlockState rim = corner && y == craterY + 1 ? obsidian : blackstone;
+					set(level, base, dx, y, dz, rim);
+				}
+			}
+		}
+
+		// Foot pool on the east side: a 3x3 lava pool inside a 5x5 stone rim.
+		for (int dx = 3; dx <= 7; dx++) {
+			for (int dz = -2; dz <= 2; dz++) {
+				boolean perimeter = dx == 3 || dx == 7 || Math.abs(dz) == 2;
+				if (!perimeter) {
+					continue;
+				}
+				set(level, base, dx, 0, dz, stone);
+				set(level, base, dx, 1, dz, (dx + dz) % 3 == 0 ? basalt : cobble);
+				set(level, base, dx, 2, dz, (dx + dz) % 4 == 0 ? blackstone : stone);
+			}
+		}
+
+		// Walled stairs down the east slope from the crater to the foot pool.
+		int lastChannelX = 1;
+		for (int x = 2; x <= 6; x++) {
+			int y = craterY - (x - 2);
+			if (y < 2) {
+				break;
+			}
+			lastChannelX = x;
+			set(level, base, x, y - 1, 0, basalt);
+			for (int wallY = y - 1; wallY <= y + 2; wallY++) {
+				set(level, base, x, wallY, -1, (wallY == y + 2 && x % 2 == 0) ? obsidian : blackstone);
+				set(level, base, x, wallY, 1, (wallY == y + 2 && x % 2 == 0) ? obsidian : blackstone);
+			}
+			for (int clearY = y + 1; clearY <= y + 3; clearY++) {
+				set(level, base, x, clearY, 0, air);
+			}
+		}
+
+		// Place lava last, after every wall and basin block is solid, so it stays contained.
+		for (int dx = -1; dx <= 1; dx++) {
+			for (int dz = -1; dz <= 1; dz++) {
+				set(level, base, dx, craterY, dz, lava);
+			}
+		}
+		for (int x = 2; x <= lastChannelX; x++) {
+			int y = craterY - (x - 2);
+			if (y >= 2) {
+				set(level, base, x, y, 0, lava);
+			}
+		}
+		for (int x = 4; x <= 6; x++) {
+			for (int z = -1; z <= 1; z++) {
+				set(level, base, x, 1, z, lava);
+			}
+		}
+
+		// Safe chest rewards on the west side, away from the lava pour.
+		placeChest(level, base, -5, 1, 4, random, chests, 1.0D);
+		placeChest(level, base, -5, 1, -4, random, chests, GamesConfig.STRUCTURE_SECOND_CHEST_CHANCE);
+	}
+
+	/**
+	 * A rare mini ghost town (15x15 pad): four small ruined houses around a broken crossroad,
+	 * with cracked gravel and cobble streets, a covered stone well in the middle, and a few
+	 * loot chests in the ruined homes. Walls are broken cobble, mossy stone and weathered wood.
+	 */
+	private static void buildGhostTown(ServerLevel level, BlockPos base, RandomSource random, List<BlockPos> chests) {
+		BlockState air = Blocks.AIR.defaultBlockState();
+		BlockState cobble = Blocks.COBBLESTONE.defaultBlockState();
+		BlockState mossy = Blocks.MOSSY_COBBLESTONE.defaultBlockState();
+		BlockState stoneBricks = Blocks.STONE_BRICKS.defaultBlockState();
+		BlockState cracked = Blocks.CRACKED_STONE_BRICKS.defaultBlockState();
+		BlockState beam = (random.nextBoolean() ? Blocks.OAK_LOG : Blocks.SPRUCE_LOG).defaultBlockState();
+		BlockState planks = (random.nextBoolean() ? Blocks.SPRUCE_PLANKS : Blocks.DARK_OAK_PLANKS).defaultBlockState();
+		BlockState gravel = Blocks.GRAVEL.defaultBlockState();
+		BlockState water = Blocks.WATER.defaultBlockState();
+		BlockState[] walls = {cobble, mossy, stoneBricks, cracked};
+
+		// Broken crossroad at ground level: leave some gaps so the old street looks cracked.
+		for (int ox = -7; ox <= 7; ox++) {
+			for (int oz = -7; oz <= 7; oz++) {
+				boolean road = Math.abs(ox) <= 1 || Math.abs(oz) <= 1;
+				if (!road || Math.floorMod(ox * 5 + oz * 3, 7) == 0) {
+					continue;
+				}
+				BlockState state = Math.floorMod(ox * 2 + oz * 5, 9) == 0 ? mossy
+						: (Math.floorMod(ox + oz * 3, 4) == 0 ? gravel : cobble);
+				set(level, base, ox, 0, oz, state);
+			}
+		}
+
+		// Covered stone well in the middle: a ring at ground level, corner posts and a small roof.
+		for (int ox = -1; ox <= 1; ox++) {
+			for (int oz = -1; oz <= 1; oz++) {
+				boolean ring = ox != 0 || oz != 0;
+				set(level, base, ox, 1, oz, ring ? ((ox + oz) % 2 == 0 ? mossy : cobble) : water);
+			}
+		}
+		for (int ox = -1; ox <= 1; ox += 2) {
+			for (int oz = -1; oz <= 1; oz += 2) {
+				set(level, base, ox, 2, oz, beam);
+			}
+		}
+		for (int ox = -1; ox <= 1; ox++) {
+			for (int oz = -1; oz <= 1; oz++) {
+				set(level, base, ox, 3, oz, planks);
+			}
+		}
+
+		// Four ruined houses at the corners, doors facing the crossroad.
+		buildRuinedHouse(level, base, -4, -4, 1, random, walls, beam, planks, air,
+				chests, GamesConfig.STRUCTURE_CHEST_CHANCE);
+		buildRuinedHouse(level, base, 4, -4, -1, random, walls, beam, planks, air,
+				chests, GamesConfig.STRUCTURE_CHEST_CHANCE);
+		buildRuinedHouse(level, base, -4, 4, 1, random, walls, beam, planks, air,
+				chests, GamesConfig.STRUCTURE_SECOND_CHEST_CHANCE);
+		buildRuinedHouse(level, base, 4, 4, -1, random, walls, beam, planks, air, chests, 0.0D);
+	}
+
+	/** Builds one 5x5 ruined house with broken walls, window holes, an open door and a patchy roof. */
+	private static void buildRuinedHouse(ServerLevel level, BlockPos base, int houseX, int houseZ, int doorSide,
+			RandomSource random, BlockState[] walls, BlockState beam, BlockState planks, BlockState air,
+			List<BlockPos> chests, double chestChance) {
+		int wallHeight = 3 + random.nextInt(2);
+		for (int lx = -2; lx <= 2; lx++) {
+			for (int lz = -2; lz <= 2; lz++) {
+				boolean edge = Math.abs(lx) == 2 || Math.abs(lz) == 2;
+				if (!edge) {
+					continue;
+				}
+				boolean corner = Math.abs(lx) == 2 && Math.abs(lz) == 2;
+				boolean door = lx == doorSide * 2 && lz == 0;
+				boolean window = !door && ((Math.abs(lx) == 2 && lz == 0) || (lx == 0 && Math.abs(lz) == 2));
+				int top = corner ? wallHeight + 1 : wallHeight;
+				if (!corner && random.nextFloat() < 0.22F) {
+					top = Math.max(1, top - 1);
+				}
+				for (int oy = 1; oy <= top; oy++) {
+					if (door && oy <= 2) {
+						continue;
+					}
+					if (window && oy == 2) {
+						continue;
+					}
+					if (oy == top && !corner && random.nextFloat() < 0.35F) {
+						continue;
+					}
+					BlockState state = corner ? beam
+							: walls[Math.floorMod(lx * 3 + lz * 5 + oy + houseX, walls.length)];
+					set(level, base, houseX + lx, oy, houseZ + lz, state);
+				}
+			}
+		}
+		// Wooden lintel over the doorway.
+		set(level, base, houseX + doorSide * 2, 3, houseZ, beam);
+		// Patchy roof: scattered planks at the eaves, with many holes.
+		int roofY = wallHeight + 2;
+		for (int lx = -2; lx <= 2; lx++) {
+			for (int lz = -2; lz <= 2; lz++) {
+				if (random.nextFloat() < 0.40F) {
+					set(level, base, houseX + lx, roofY, houseZ + lz, planks);
+				}
+			}
+		}
+		if (chestChance > 0.0D) {
+			int chestX = houseX - doorSide;
+			placeChest(level, base, chestX, 1, houseZ - 1, random, chests, chestChance);
+		}
 	}
 }

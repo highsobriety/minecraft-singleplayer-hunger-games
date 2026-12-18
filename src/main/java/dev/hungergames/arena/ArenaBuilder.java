@@ -14,7 +14,9 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.Heightmap;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Builds the arena: a flat circular base area with a plaza and Cornucopia in the middle,
@@ -30,7 +32,8 @@ import java.util.List;
  * the platforms and Cornucopia sometimes use a random style from {@link PlatformStyle} and
  * {@link CornucopiaStyle}. The flat center is picked at random from {@link ArenaCenterStyle}:
  * the classic Cornucopia plaza, a lake with an island and twelve spokes, a flower garden with a
- * sculpture, a glowing stone circle, a circular hedge maze, or a bonfire camp. Optional random
+ * sculpture, a glowing stone circle, a circular hedge maze, a bonfire camp, a stepped stone
+ * amphitheater, an open crystal geode, or a grove of giant glowing mushrooms. Optional random
  * structures come from {@link ArenaStructures}.</p>
  */
 public final class ArenaBuilder {
@@ -81,36 +84,41 @@ public final class ArenaBuilder {
 		BlockState plazaCenter = theme.plazaCenterBlock().defaultBlockState();
 		BlockState plazaEdge = theme.plazaEdgeBlock().defaultBlockState();
 		BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
+		double radiusSq = (double) radius * radius;
+		double plazaSq = plazaRadius * plazaRadius;
+		double plazaEdgeSq = (plazaRadius - 1.5D) * (plazaRadius - 1.5D);
+		float patchChance = patch != null ? theme.patchChance() : 0.0F;
 
 		for (int dx = -radius; dx <= radius; dx++) {
-			for (int dz = -radius; dz <= radius; dz++) {
-				double r = Math.sqrt(dx * dx + dz * dz);
-				if (r > radius) {
-					continue;
-				}
+			double dxSq = (double) dx * dx;
+			if (dxSq > radiusSq) {
+				continue;
+			}
+			// Only visit columns inside the circle, and compare squared radii (no sqrt per block).
+			int dzLimit = (int) Math.sqrt(radiusSq - dxSq);
+			for (int dz = -dzLimit; dz <= dzLimit; dz++) {
+				double rSq = dxSq + (double) dz * dz;
 				BlockState topState;
-				if (r <= plazaRadius) {
-					topState = r > plazaRadius - 1.5 ? plazaEdge : plazaCenter;
+				if (rSq <= plazaSq) {
+					topState = rSq > plazaEdgeSq ? plazaEdge : plazaCenter;
 				} else {
 					topState = ground;
-					if (patch != null && theme.patchChance() > 0.0F && random.nextFloat() < theme.patchChance()) {
+					if (patchChance > 0.0F && random.nextFloat() < patchChance) {
 						topState = patch;
 					}
 				}
 
-				for (int dy = -GamesConfig.BASE_DEPTH; dy <= GamesConfig.CLEAR_HEIGHT; dy++) {
-					BlockState target;
-					if (dy > 0) {
-						target = air;
-					} else if (dy == 0) {
-						target = topState;
-					} else if (dy >= -2) {
-						target = filler;
-					} else {
-						target = stone;
-					}
-					cursor.set(cx + dx, floorY + dy, cz + dz);
-					setIfChanged(level, cursor, target);
+				int wx = cx + dx;
+				int wz = cz + dz;
+				cursor.set(wx, floorY, wz);
+				setIfChanged(level, cursor, topState);
+				for (int dy = 1; dy <= GamesConfig.CLEAR_HEIGHT; dy++) {
+					cursor.set(wx, floorY + dy, wz);
+					setIfChanged(level, cursor, air);
+				}
+				for (int dy = -1; dy >= -GamesConfig.BASE_DEPTH; dy--) {
+					cursor.set(wx, floorY + dy, wz);
+					setIfChanged(level, cursor, dy >= -2 ? filler : stone);
 				}
 			}
 		}
@@ -127,23 +135,38 @@ public final class ArenaBuilder {
 		int floorY = floorCenter.getY();
 		int radius = settings.arenaRadius();
 		double forestInner = settings.forestInnerRadius();
+		double innerSq = (forestInner + 1.5D) * (forestInner + 1.5D);
+		double outerSq = (radius - 1.0D) * (radius - 1.0D);
+		float coverChance = theme.coverChance();
+		if (outerSq <= innerSq) {
+			return;
+		}
+		BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
 
-		for (int dx = -radius; dx <= radius; dx++) {
-			for (int dz = -radius; dz <= radius; dz++) {
-				double r = Math.sqrt(dx * dx + dz * dz);
-				if (r < forestInner + 1.5 || r > radius - 1.0) {
+		for (int dx = -(int) Math.ceil(radius - 1.0D); dx <= (int) Math.ceil(radius - 1.0D); dx++) {
+			double dxSq = (double) dx * dx;
+			if (dxSq > outerSq) {
+				continue;
+			}
+			int dzLimit = (int) Math.sqrt(outerSq - dxSq);
+			for (int dz = -dzLimit; dz <= dzLimit; dz++) {
+				if (dxSq + (double) dz * dz < innerSq) {
 					continue;
 				}
-				BlockPos groundPos = new BlockPos(cx + dx, floorY, cz + dz);
-				if (!theme.isGround(level.getBlockState(groundPos))) {
+				// Roll first: most columns get no plant, so skip the block lookups for them.
+				if (random.nextFloat() >= coverChance) {
 					continue;
 				}
-				if (random.nextFloat() < theme.coverChance()) {
-					BlockPos plantPos = groundPos.above();
-					if (level.getBlockState(plantPos).isAir()) {
-						Block plant = cover[random.nextInt(cover.length)];
-						level.setBlock(plantPos, plant.defaultBlockState(), 2);
-					}
+				int wx = cx + dx;
+				int wz = cz + dz;
+				cursor.set(wx, floorY, wz);
+				if (!theme.isGround(level.getBlockState(cursor))) {
+					continue;
+				}
+				cursor.setY(floorY + 1);
+				if (level.getBlockState(cursor).isAir()) {
+					Block plant = cover[random.nextInt(cover.length)];
+					level.setBlock(cursor, plant.defaultBlockState(), 2);
 				}
 			}
 		}
@@ -185,32 +208,33 @@ public final class ArenaBuilder {
 		int floorY = floorCenter.getY();
 		int radius = settings.arenaRadius();
 		double forestInner = settings.forestInnerRadius();
-		List<BlockPos> trunks = new ArrayList<>();
+		TreeGrid trunks = new TreeGrid();
+		int treeCount = 0;
+		int maxTrees = settings.treeMaxCount();
 		int attempts = 0;
+		int maxAttempts = settings.treeAttempts();
+		double minR = forestInner + 1.0D;
+		double maxR = radius - 2.2D;
+		BlockPos.MutableBlockPos trunkCursor = new BlockPos.MutableBlockPos();
 
-		while (trunks.size() < settings.treeMaxCount() && attempts < settings.treeAttempts()) {
+		while (treeCount < maxTrees && attempts < maxAttempts) {
 			attempts++;
 			double angle = random.nextDouble() * Math.PI * 2.0;
-			double r = Mth.nextDouble(random, forestInner + 1.0, radius - 2.2);
+			double r = Mth.nextDouble(random, minR, maxR);
 			int dx = (int) Math.round(Math.cos(angle) * r);
 			int dz = (int) Math.round(Math.sin(angle) * r);
 			double actualR = Math.sqrt(dx * dx + dz * dz);
-			if (actualR < forestInner + 1.0 || actualR > radius - 1.8) {
+			if (actualR < minR || actualR > radius - 1.8) {
 				continue;
 			}
 
-			BlockPos trunkBase = new BlockPos(cx + dx, floorY, cz + dz);
-			if (!level.getBlockState(trunkBase).is(theme.groundBlock())) {
+			int wx = cx + dx;
+			int wz = cz + dz;
+			trunkCursor.set(wx, floorY, wz);
+			if (!level.getBlockState(trunkCursor).is(theme.groundBlock())) {
 				continue;
 			}
-			boolean tooClose = false;
-			for (BlockPos other : trunks) {
-				if (Math.abs(other.getX() - trunkBase.getX()) <= 2 && Math.abs(other.getZ() - trunkBase.getZ()) <= 2) {
-					tooClose = true;
-					break;
-				}
-			}
-			if (tooClose) {
+			if (trunks.tooClose(wx, wz)) {
 				continue;
 			}
 
@@ -218,8 +242,9 @@ public final class ArenaBuilder {
 			if (tree == null) {
 				continue;
 			}
-			growTree(level, trunkBase, 4 + random.nextInt(3), tree.log(), tree.leaves());
-			trunks.add(trunkBase.immutable());
+			growTree(level, trunkCursor.set(wx, floorY, wz), 4 + random.nextInt(3), tree.log(), tree.leaves());
+			trunks.add(wx, wz);
+			treeCount++;
 		}
 	}
 
@@ -244,70 +269,76 @@ public final class ArenaBuilder {
 		if (maxRadius <= lineInner + 2.0D) {
 			return;
 		}
-		List<BlockPos> trunks = new ArrayList<>();
+		BlockPos.MutableBlockPos standCursor = new BlockPos.MutableBlockPos();
+		BlockPos.MutableBlockPos baseCursor = new BlockPos.MutableBlockPos();
+		TreeGrid trunks = new TreeGrid();
 
 		// Belt right outside the flat base: the tree line around the arena center.
 		double lineSpacing = GamesConfig.TREE_LINE_SPACING;
 		int lineLimit = (int) Math.ceil(lineOuter / lineSpacing);
+		double lineMinSq = lineInner * lineInner;
+		double lineMax = Math.min(lineOuter, maxRadius);
+		double lineMaxSq = lineMax * lineMax;
 		for (int ix = -lineLimit; ix <= lineLimit; ix++) {
 			for (int iz = -lineLimit; iz <= lineLimit; iz++) {
 				int dx = (int) Math.round(ix * lineSpacing + (random.nextDouble() - 0.5D) * lineSpacing * 0.8D);
 				int dz = (int) Math.round(iz * lineSpacing + (random.nextDouble() - 0.5D) * lineSpacing * 0.8D);
-				double r = Math.sqrt((double) dx * dx + (double) dz * dz);
-				if (r < lineInner || r > Math.min(lineOuter, maxRadius)) {
+				double rSq = (double) dx * dx + (double) dz * dz;
+				if (rSq < lineMinSq || rSq > lineMaxSq) {
 					continue;
 				}
 				if (random.nextDouble() >= GamesConfig.TREE_LINE_CHANCE) {
 					continue;
 				}
-				tryGrowOutskirtTree(level, floorCenter, cx + dx, cz + dz, dx, dz, random, theme, trunks,
-						domeRadius, domeHeight, domeDepth, floorY);
+				tryGrowOutskirtTree(level, cx + dx, cz + dz, dx, dz, random, theme, trunks,
+						standCursor, baseCursor, domeRadius, domeHeight, domeDepth, floorY);
 			}
 		}
 
 		// Scattered trees through the rest of the natural land, out to near the dome.
 		double scatterInner = Math.min(maxRadius, lineOuter + 1.5D);
+		double scatterMinSq = scatterInner * scatterInner;
+		double scatterMaxSq = maxRadius * maxRadius;
 		double spacing = GamesConfig.OUTSKIRT_TREE_SPACING;
 		int limit = (int) Math.ceil(maxRadius / spacing);
 		for (int ix = -limit; ix <= limit; ix++) {
 			for (int iz = -limit; iz <= limit; iz++) {
 				int dx = (int) Math.round(ix * spacing + (random.nextDouble() - 0.5D) * spacing * 0.8D);
 				int dz = (int) Math.round(iz * spacing + (random.nextDouble() - 0.5D) * spacing * 0.8D);
-				double r = Math.sqrt((double) dx * dx + (double) dz * dz);
-				if (r < scatterInner || r > maxRadius) {
+				double rSq = (double) dx * dx + (double) dz * dz;
+				if (rSq < scatterMinSq || rSq > scatterMaxSq) {
 					continue;
 				}
 				if (random.nextDouble() >= GamesConfig.OUTSKIRT_TREE_CHANCE) {
 					continue;
 				}
-				tryGrowOutskirtTree(level, floorCenter, cx + dx, cz + dz, dx, dz, random, theme, trunks,
-						domeRadius, domeHeight, domeDepth, floorY);
+				tryGrowOutskirtTree(level, cx + dx, cz + dz, dx, dz, random, theme, trunks,
+						standCursor, baseCursor, domeRadius, domeHeight, domeDepth, floorY);
 			}
 		}
 	}
 
-	private static void tryGrowOutskirtTree(ServerLevel level, BlockPos floorCenter, int x, int z,
-			int dx, int dz, RandomSource random, ArenaTheme theme, List<BlockPos> trunks,
+	private static void tryGrowOutskirtTree(ServerLevel level, int x, int z,
+			int dx, int dz, RandomSource random, ArenaTheme theme, TreeGrid trunks,
+			BlockPos.MutableBlockPos stand, BlockPos.MutableBlockPos base,
 			double domeRadius, double domeHeight, int domeDepth, int floorY) {
 		int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
 		if (y <= level.getMinBuildHeight() + 2 || y >= level.getMaxBuildHeight() - 12) {
 			return;
 		}
-		BlockPos stand = new BlockPos(x, y, z);
+		stand.set(x, y, z);
 		BlockState above = level.getBlockState(stand);
 		if (!above.isAir() && !above.canBeReplaced()) {
 			return;
 		}
-		BlockPos base = stand.below();
+		base.set(x, y - 1, z);
 		BlockState ground = level.getBlockState(base);
 		if (!ground.isSolid() || !ground.getFluidState().isEmpty()
 				|| ground.getBlock() instanceof LeavesBlock || ground.is(BlockTags.LOGS)) {
 			return;
 		}
-		for (BlockPos other : trunks) {
-			if (Math.abs(other.getX() - x) <= 2 && Math.abs(other.getZ() - z) <= 2) {
-				return;
-			}
+		if (trunks.tooClose(x, z)) {
+			return;
 		}
 		ArenaTheme.TreeType tree = theme.pickTree(random);
 		if (tree == null) {
@@ -319,7 +350,31 @@ public final class ArenaBuilder {
 			return;
 		}
 		growTree(level, base, height, tree.log(), tree.leaves());
-		trunks.add(base.immutable());
+		trunks.add(x, z);
+	}
+
+	/** O(1) trunk proximity check over a small grid, replacing a scan of every placed tree. */
+	private static final class TreeGrid {
+		private final Set<Long> cells = new HashSet<>();
+
+		private static long key(int x, int z) {
+			return ((long) x << 32) ^ (z & 0xFFFFFFFFL);
+		}
+
+		private boolean tooClose(int x, int z) {
+			for (int dx = -2; dx <= 2; dx++) {
+				for (int dz = -2; dz <= 2; dz++) {
+					if (cells.contains(key(x + dx, z + dz))) {
+						return true;
+					}
+				}
+			}
+			return false;
+		}
+
+		private void add(int x, int z) {
+			cells.add(key(x, z));
+		}
 	}
 
 	private static void growTree(ServerLevel level, BlockPos trunkBase, int trunkHeight, Block log, Block leaves) {

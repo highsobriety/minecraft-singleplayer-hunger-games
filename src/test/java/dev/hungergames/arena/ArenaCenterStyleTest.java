@@ -27,25 +27,62 @@ class ArenaCenterStyleTest {
 
 	@Test
 	void centerStylesAreChosenRandomly() {
-		assertEquals(6, ArenaCenterStyle.values().length);
+		assertEquals(9, ArenaCenterStyle.values().length);
 		assertTrue(GamesConfig.CENTER_STYLE_CLASSIC_WEIGHT > 0);
 		assertTrue(GamesConfig.CENTER_STYLE_LAKE_WEIGHT > 0);
 		assertTrue(GamesConfig.CENTER_STYLE_SCULPTURE_WEIGHT > 0);
 		assertTrue(GamesConfig.CENTER_STYLE_STONE_CIRCLE_WEIGHT > 0);
 		assertTrue(GamesConfig.CENTER_STYLE_HEDGE_MAZE_WEIGHT > 0);
 		assertTrue(GamesConfig.CENTER_STYLE_BONFIRE_WEIGHT > 0);
+		assertTrue(GamesConfig.CENTER_STYLE_AMPHITHEATER_WEIGHT > 0);
+		assertTrue(GamesConfig.CENTER_STYLE_CRYSTAL_GEODE_WEIGHT > 0);
+		assertTrue(GamesConfig.CENTER_STYLE_MUSHROOM_GROVE_WEIGHT > 0);
 		Set<ArenaCenterStyle> seen = EnumSet.noneOf(ArenaCenterStyle.class);
 		RandomSource random = RandomSource.create(12345L);
-		for (int i = 0; i < 2000; i++) {
+		for (int i = 0; i < 4000; i++) {
 			seen.add(ArenaCenterStyle.pick(random));
 		}
 		assertTrue(seen.containsAll(EnumSet.allOf(ArenaCenterStyle.class)),
-				"all six center styles must be possible, saw " + seen);
+				"all nine center styles must be possible, saw " + seen);
 		assertEquals(ArenaCenterStyle.LAKE, ArenaCenterStyle.byId("lake"));
 		assertEquals(ArenaCenterStyle.STONE_CIRCLE, ArenaCenterStyle.byId("stone_circle"));
 		assertEquals(ArenaCenterStyle.HEDGE_MAZE, ArenaCenterStyle.byId("hedge_maze"));
 		assertEquals(ArenaCenterStyle.BONFIRE, ArenaCenterStyle.byId("bonfire"));
+		assertEquals(ArenaCenterStyle.AMPHITHEATER, ArenaCenterStyle.byId("amphitheater"));
+		assertEquals(ArenaCenterStyle.CRYSTAL_GEODE, ArenaCenterStyle.byId("crystal_geode"));
+		assertEquals(ArenaCenterStyle.MUSHROOM_GROVE, ArenaCenterStyle.byId("mushroom_grove"));
 		assertEquals(ArenaCenterStyle.CLASSIC, ArenaCenterStyle.byId("unknown"));
+	}
+
+	@Test
+	void newCenterStylesStayClearOfChestsAndPlatforms() {
+		double maxChest = GamesConfig.CORNUCOPIA_CHEST_RADII[GamesConfig.CORNUCOPIA_CHEST_RADII.length - 1];
+		for (MatchSettings settings : presets()) {
+			double amphInner = ArenaCenterBuilder.amphitheaterInnerRadius(settings);
+			double amphOuter = ArenaCenterBuilder.amphitheaterOuterRadius(settings);
+			assertTrue(amphOuter > amphInner + 1.5D, "the amphitheater needs room for stepped seating");
+			assertTrue(amphInner > maxChest + 1.0D, "amphitheater seating stays outside the chest ring");
+			assertTrue(amphOuter + 1.5D < settings.platformRingRadius(), "amphitheater pillars stay inside the platforms");
+			assertTrue(amphOuter + 1.5D < settings.forestInnerRadius(), "amphitheater stays inside the flat base");
+
+			double geodeInner = ArenaCenterBuilder.crystalGeodeInnerRadius(settings);
+			double geodeOuter = ArenaCenterBuilder.crystalGeodeOuterRadius(settings);
+			assertTrue(geodeOuter > geodeInner + 1.0D, "the geode shell needs thickness");
+			assertTrue(geodeInner > maxChest + 1.0D, "the geode shell stays outside the chest ring");
+			assertTrue(geodeOuter + 1.5D < settings.platformRingRadius(), "geode spires stay inside the platforms");
+			assertTrue(geodeOuter + 1.5D < settings.forestInnerRadius(), "the geode stays inside the flat base");
+
+			double grove = ArenaCenterBuilder.mushroomGroveRadius(settings);
+			assertTrue(grove > maxChest + 1.5D, "mushroom stems stay outside the chest ring");
+			assertTrue(grove + 3.0D < settings.platformRingRadius(), "mushroom caps stay inside the platforms");
+			assertTrue(grove + 3.0D < settings.forestInnerRadius(), "the grove stays inside the flat base");
+		}
+		assertEquals(8, ArenaCenterBuilder.mushroomGroveCount());
+		assertTrue(ArenaCenterBuilder.isAmphitheaterGateOpen(15, 0));
+		assertTrue(ArenaCenterBuilder.isAmphitheaterGateOpen(15, 1));
+		assertFalse(ArenaCenterBuilder.isAmphitheaterGateOpen(11, 11));
+		assertTrue(ArenaCenterBuilder.isCrystalGeodeGateOpen(0, -15));
+		assertFalse(ArenaCenterBuilder.isCrystalGeodeGateOpen(11, 11));
 	}
 
 	@Test
