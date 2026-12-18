@@ -85,6 +85,9 @@ public class TributeEntity extends PathfinderMob {
 	private Vec3 lakeSwimTarget;
 	/** True while the smart brain is in a killing rush and will not back off. */
 	private boolean bloodthirsty;
+	/** Shared match snapshot from the last server tick, used for fast late-game counts. */
+	@Nullable
+	private TributeContext currentContext;
 
 	public TributeEntity(EntityType<? extends TributeEntity> entityType, Level level) {
 		super(entityType, level);
@@ -385,6 +388,7 @@ public class TributeEntity extends PathfinderMob {
 
 		MinecraftServer server = getServer();
 		TributeContext context = server == null ? null : HungerGamesManager.getContextFor(server, getUUID());
+		this.currentContext = context;
 
 		// Recovery after a reload: a loaded COUNTDOWN tribute whose match is already running starts hunting.
 		if (state == TributeState.COUNTDOWN && context != null && server != null && HungerGamesManager.isHuntingPhase(server)) {
@@ -524,6 +528,12 @@ public class TributeEntity extends PathfinderMob {
 	/** The brain that makes this tribute's decisions. */
 	public TributeBrain getTributeBrain() {
 		return brain;
+	}
+
+	/** Shared match snapshot from the last server tick, or null outside an active match. */
+	@Nullable
+	public TributeContext getCurrentContext() {
+		return currentContext;
 	}
 
 	public List<ItemStack> getPack() {

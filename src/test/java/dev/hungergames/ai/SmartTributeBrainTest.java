@@ -233,6 +233,30 @@ class SmartTributeBrainTest {
 				"chasers must have a random chance to stop early");
 		assertTrue(GamesConfig.CORN_VACATE_CHANCE > 0.0D && GamesConfig.CORN_VACATE_CHANCE < 1.0D,
 				"only some tributes should choose to leave the center");
+		// Late game: fewer combatants means more pressure, less fleeing and less teaming.
+		assertTrue(SmartTributeBrain.lateGamePressure(3) > SmartTributeBrain.lateGamePressure(8),
+				"late-game pressure must rise as fewer combatants remain");
+		assertTrue(SmartTributeBrain.lateGamePressure(12) == 0.0D,
+				"no late-game pressure with many combatants left");
+		assertTrue(SmartTributeBrain.fleeChance(4) == 0.0D, "no fleeing at 4 or fewer combatants");
+		assertTrue(SmartTributeBrain.fleeChance(6) < GamesConfig.FLEE_CHANCE,
+				"fleeing chance must drop as fewer combatants remain");
+		assertTrue(SmartTributeBrain.allianceChance(6) == 0.0D, "no new teams at 6 or fewer combatants");
+		assertTrue(SmartTributeBrain.allianceChance(8) < GamesConfig.ALLIANCE_CHANCE,
+				"teaming chance must drop as fewer combatants remain");
+		assertTrue(SmartTributeBrain.chaseChance(3) > GamesConfig.CHASE_CHANCE,
+				"chasers must be more likely to keep hunting in the late game");
+		assertTrue(SmartTributeBrain.chaseGiveUpChance(3) < GamesConfig.CHASE_GIVE_UP_CHANCE,
+				"chasers must give up less often in the late game");
+		assertTrue(GamesConfig.LATE_GAME_HUNT_COMBATANTS < GamesConfig.LATE_GAME_START_COMBATANTS,
+				"full-arena hunting starts after pressure begins");
+		assertTrue(GamesConfig.LATE_GAME_TARGET_SCAN_INTERVAL_TICKS < GamesConfig.TARGET_SCAN_INTERVAL_TICKS,
+				"late-game target scans must be faster");
+		assertTrue(TributeDuels.breakChance(12) == GamesConfig.DUEL_BREAK_CHANCE,
+				"normal duel break chance stays the same with many combatants");
+		assertTrue(TributeDuels.breakChance(4) == 0.0D, "no duel breaks at 4 or fewer combatants");
+		assertTrue(TributeDuels.breakChance(8) < GamesConfig.DUEL_BREAK_CHANCE,
+				"duel breaks must be rarer in the late game");
 	}
 
 	@Test
@@ -243,6 +267,8 @@ class SmartTributeBrainTest {
 				"bloodthirst should be an occasional event");
 		assertTrue(woundedChance > healthyChance,
 				"a badly hurt target makes a killing rush more likely");
+		assertTrue(SmartTributeBrain.bloodthirstChance(20.0F, 20.0F, 3) > healthyChance,
+				"a killing rush must be more likely in the late game");
 		assertTrue(SmartTributeBrain.shouldBecomeBloodthirsty(20.0F, 20.0F, healthyChance - 0.001D));
 		assertFalse(SmartTributeBrain.shouldBecomeBloodthirsty(20.0F, 20.0F, healthyChance));
 		assertTrue(GamesConfig.BLOODTHIRSTY_MIN_TICKS > 0

@@ -326,6 +326,29 @@ public final class GamesConfig {
 	/** When no other tribute is active, a tribute hunts the player up to this range (blocks). */
 	public static final double LAST_ENEMY_RANGE = 160.0;
 
+	// Late-game pressure: as fewer living combatants remain, tributes hunt each other across
+	// the arena, start fights faster, stop teaming up and stop running away.
+	/** Late-game pressure begins at or below this many living combatants (NPC tributes plus a living player). */
+	public static final int LATE_GAME_START_COMBATANTS = 10;
+	/** At or below this many living combatants, tributes hunt the next rival across the whole arena. */
+	public static final int LATE_GAME_HUNT_COMBATANTS = 8;
+	/** At or below this many living combatants, no new alliances form and existing ones end. */
+	public static final int LATE_GAME_NO_TEAM_COMBATANTS = 6;
+	/** At or below this many living combatants, tributes stop choosing to flee. */
+	public static final int LATE_GAME_NO_FLEE_COMBATANTS = 4;
+	/** At or below this many living combatants, mutual duel breaks stop. */
+	public static final int LATE_GAME_NO_DUEL_BREAK_COMBATANTS = 4;
+	/** Target scan delay in ticks while hunting the next rival in the late game. */
+	public static final int LATE_GAME_TARGET_SCAN_INTERVAL_TICKS = 2;
+	/** Extra bloodthirst chance at full late-game pressure (added to BLOODTHIRSTY_CHANCE). */
+	public static final double LATE_GAME_BLOODTHIRSTY_BONUS = 0.25D;
+	/** Duel break chance multiplier left at full late-game pressure (reduced, then zero at 4 or fewer). */
+	public static final double LATE_GAME_DUEL_BREAK_FACTOR = 0.2D;
+	/** Extra chance to chase a fleeing target at full late-game pressure. */
+	public static final double LATE_GAME_CHASE_BONUS = 0.35D;
+	/** Chase give-up chance multiplier left at full late-game pressure. */
+	public static final double LATE_GAME_CHASE_GIVE_UP_FACTOR = 0.2D;
+
 	// Endgame locator flares.
 	/** Flares start when at most this many NPC tributes remain. */
 	public static final int FLARE_MAX_TRIBUTES = 8;
@@ -514,7 +537,7 @@ public final class GamesConfig {
 	/** Ticks without an elimination before the hiding tribute treats the bloodbath as over. */
 	public static final int BLOODBATH_QUIET_TICKS = 80;
 	/** Active tribute count at which the bloodbath counts as over right away. */
-	public static final int BLOODBATH_RETURN_ACTIVE_COUNT = 4;
+	public static final int BLOODBATH_RETURN_ACTIVE_COUNT = 8;
 	/** Ticks between active-tribute checks while hiding. */
 	public static final int BLOODBATH_COUNT_CHECK_TICKS = 20;
 	/** Ticks between movement progress checks while running to the hide spot. */

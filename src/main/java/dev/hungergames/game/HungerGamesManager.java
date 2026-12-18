@@ -721,8 +721,16 @@ public final class HungerGamesManager {
 			contextCacheData = data;
 			contextCacheTick = now;
 			contextCacheTributeIds = data.getTributeIds();
+			List<LivingEntity> activeCombatants = new ArrayList<>(aliveMatchTributes(overworld, data));
+			if (!data.isSpectatorMode()) {
+				ServerPlayer player = resolvePlayer(server, data);
+				if (player != null && player.isAlive()) {
+					activeCombatants.add(player);
+				}
+			}
 			contextCache = new TributeContext(data.getCenter(), data.getChestPositions(), data.getArenaRadius(),
-					data.getRoamRadius(), dev.hungergames.arena.ArenaDomeData.get(overworld).getCenterStyle());
+					data.getRoamRadius(), dev.hungergames.arena.ArenaDomeData.get(overworld).getCenterStyle(),
+					activeCombatants);
 		}
 		if (data.isTributeDead(tributeId) || !contextCacheTributeIds.contains(tributeId)) {
 			return null;

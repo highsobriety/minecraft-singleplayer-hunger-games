@@ -123,7 +123,7 @@ public final class SimpleTributeBrain implements TributeBrain {
 		}
 		switch (tribute.getTributeState()) {
 			case LOOTING -> tickLooting(tribute, context);
-			case FIGHTING -> tickFighting(tribute);
+			case FIGHTING -> tickFighting(tribute, context);
 			default -> {
 			}
 		}
@@ -137,6 +137,13 @@ public final class SimpleTributeBrain implements TributeBrain {
 		lootPhaseTicks++;
 		if (lootPhaseTicks > GamesConfig.LOOT_PHASE_TIMEOUT_TICKS) {
 			// Safety valve: never let a stuck looter delay the match forever.
+			tribute.setTributeState(TributeState.FIGHTING);
+			return;
+		}
+
+		// Late game: an armed tribute stops looting and goes hunting for the next tribute.
+		if (!TributeLootPolicy.needsLoot(tribute)
+				&& TributeActions.countLivingCombatants(tribute, context) <= GamesConfig.LATE_GAME_HUNT_COMBATANTS) {
 			tribute.setTributeState(TributeState.FIGHTING);
 			return;
 		}
@@ -251,7 +258,9 @@ public final class SimpleTributeBrain implements TributeBrain {
 	// Fighting
 	// ======================================================================================
 
-	private void tickFighting(TributeEntity tribute) {
+	private void tickFighting(TributeEntity tribute, TributeContext context) {
+		int remaining = TributeActions.countLivingCombatants(tribute, context);
+		boolean lateGameHunt = remaining <= GamesConfig.LATE_GAME_HUNT_COMBATANTS;
 		// Using a healing item takes time. The tribute stands still and does not fight.
 		if (handleHealing(tribute)) {
 			return;
@@ -267,13 +276,14 @@ public final class SimpleTributeBrain implements TributeBrain {
 			healCooldown = GamesConfig.HEAL_DECISION_INTERVAL_TICKS;
 		}
 
-		if (handleDuelBreak(tribute)) {
+		if (handleDuelBreak(tribute, remaining)) {
 			return;
 		}
 
 		if (targetScanCooldown <= 0 || target == null || !TributeActions.isHostileTarget(tribute, target)) {
-			targetScanCooldown = GamesConfig.TARGET_SCAN_INTERVAL_TICKS;
-			LivingEntity found = findTarget(tribute);
+			targetScanCooldown = lateGameHunt ? GamesConfig.LATE_GAME_TARGET_SCAN_INTERVAL_TICKS
+					: GamesConfig.TARGET_SCAN_INTERVAL_TICKS;
+			LivingEntity found = findTarget(tribute, context);
 			if (found != null) {
 				target = found;
 			} else if (target != null && !TributeActions.isHostileTarget(tribute, target)) {
@@ -313,7 +323,7 @@ public final class SimpleTributeBrain implements TributeBrain {
 		if (useBow) {
 			tickBowAttack(tribute, target, dist);
 		} else {
-			tickMeleeAttack(tribute, target, dist, holdingBow);
+			tickMeleeAttack(tribute, target, dist, holdingBow, context);
 		}
 	}
 
@@ -332,8 +342,14 @@ public final class SimpleTributeBrain implements TributeBrain {
 	}
 
 	/** Backs away from a duel partner during a mutual break. Healing is handled above. */
-	private boolean handleDuelBreak(TributeEntity tribute) {
+	private boolean handleDuelBreak(TributeEntity tribute, int remainingCombatants) {
 		TributeEntity partner = TributeDuels.findBreakPartner(tribute);
+		if (remainingCombatants <= GamesConfig.LATE_GAME_NO_DUEL_BREAK_COMBATANTS) {
+			if (partner != null) {
+				TributeDuels.remove(tribute);
+			}
+			return false;
+		}
 		if (partner == null) {
 			return false;
 		}
@@ -386,7 +402,8 @@ public final class SimpleTributeBrain implements TributeBrain {
 		}
 	}
 
-	private void tickMeleeAttack(TributeEntity tribute, LivingEntity target, double dist, boolean holdingBow) {
+	private void tickMeleeAttack(TributeEntity tribute, LivingEntity target, double dist, boolean holdingBow,
+			TributeContext context) {
 		TributeBow.cancel(tribute);
 		if (holdingBow) {
 			tribute.equipBestMeleeFromPack();
@@ -397,7 +414,12 @@ public final class SimpleTributeBrain implements TributeBrain {
 			// TODO(smarter AI): add strafing, jump attacks, or shield use here.
 			tribute.setSprinting(true);
 			if (pathRetryCooldown-- <= 0) {
-				tribute.getNavigation().moveTo(target, GamesConfig.TRIBUTE_RUN_SPEED);
+				if (dist > GamesConfig.ROAM_WAYPOINT_STEP) {
+					TributeRoam.moveToward(tribute, context, target.position(), GamesConfig.TRIBUTE_RUN_SPEED,
+							GamesConfig.ROAM_WAYPOINT_STEP);
+				} else {
+					tribute.getNavigation().moveTo(target, GamesConfig.TRIBUTE_RUN_SPEED);
+				}
 				pathRetryCooldown = 5;
 			}
 			return;
@@ -411,14 +433,29 @@ public final class SimpleTributeBrain implements TributeBrain {
 	}
 
 	@Nullable
-	private LivingEntity findTarget(TributeEntity tribute) {
+	private LivingEntity findTarget(TributeEntity tribute, TributeContext context) {
 		LivingEntity best = findNearestTarget(tribute, GamesConfig.TARGET_RANGE);
 		if (best != null) {
 			return best;
 		}
-		// Nothing in normal range: if the player is the last enemy left, search the whole arena.
-		if (TributeActions.isPlayerLastEnemy(tribute)) {
-			return findNearestTarget(tribute, Math.max(GamesConfig.TARGET_RANGE, GamesConfig.LAST_ENEMY_RANGE));
+		int remaining = TributeActions.countLivingCombatants(tribute, context);
+		boolean hunt = remaining <= GamesConfig.LATE_GAME_HUNT_COMBATANTS;
+		// Nothing in normal range: the last enemy or the late-game hunt searches the whole arena.
+		if (hunt || TributeActions.isPlayerLastEnemy(tribute)) {
+			double range = Math.max(Math.max(GamesConfig.TARGET_RANGE, GamesConfig.LAST_ENEMY_RANGE),
+					context.roamRadius() * 2.0D + 8.0D);
+			best = findNearestTarget(tribute, range);
+			if (best != null) {
+				return best;
+			}
+		}
+		if (hunt) {
+			for (LivingEntity candidate : context.activeCombatants()) {
+				if (candidate != tribute && candidate.isAlive() && candidate.level().equals(tribute.level())
+						&& TributeActions.isHostileTarget(tribute, candidate)) {
+					return candidate;
+				}
+			}
 		}
 		return null;
 	}

@@ -33,8 +33,23 @@ public final class TributeDuels {
 
 	/** Pure rule: true when enough damage was traded and the chance roll succeeds. */
 	public static boolean shouldBreak(double accumulatedDamage, double chanceRoll) {
+		return shouldBreak(accumulatedDamage, chanceRoll, Integer.MAX_VALUE);
+	}
+
+	/** Duel break chance for the number of living combatants left; lower in the late game. */
+	public static double breakChance(int remainingCombatants) {
+		if (remainingCombatants <= GamesConfig.LATE_GAME_NO_DUEL_BREAK_COMBATANTS) {
+			return 0.0D;
+		}
+		double pressure = SmartTributeBrain.lateGamePressure(remainingCombatants);
+		return GamesConfig.DUEL_BREAK_CHANCE
+				* (1.0D - pressure * (1.0D - GamesConfig.LATE_GAME_DUEL_BREAK_FACTOR));
+	}
+
+	/** Pure late-game rule: also checks the remaining combatant count before breaking. */
+	public static boolean shouldBreak(double accumulatedDamage, double chanceRoll, int remainingCombatants) {
 		return accumulatedDamage >= GamesConfig.DUEL_BREAK_DAMAGE_THRESHOLD
-				&& chanceRoll < GamesConfig.DUEL_BREAK_CHANCE;
+				&& chanceRoll < breakChance(remainingCombatants);
 	}
 
 	/** Records damage one tribute dealt to another. May start a mutual break. */
@@ -62,7 +77,8 @@ public final class TributeDuels {
 		}
 		state.accumulatedDamage += Math.max(0.0F, damage);
 		state.lastHitTick = now;
-		if (shouldBreak(state.accumulatedDamage, attacker.getRandom().nextDouble())) {
+		int remaining = TributeActions.countLivingCombatants(attacker, attacker.getCurrentContext());
+		if (shouldBreak(state.accumulatedDamage, attacker.getRandom().nextDouble(), remaining)) {
 			int min = Math.max(1, GamesConfig.DUEL_BREAK_MIN_TICKS);
 			int max = Math.max(min, GamesConfig.DUEL_BREAK_MAX_TICKS);
 			state.breakUntilTick = now + Mth.nextInt(attacker.getRandom(), min, max);

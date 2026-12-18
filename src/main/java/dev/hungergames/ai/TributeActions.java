@@ -468,6 +468,30 @@ public final class TributeActions {
 				other -> other.isAlive() && other.getTributeState().isActive()).size();
 	}
 
+	/**
+	 * Counts living combatants for late-game pressure: all living tributes in the shared context
+	 * plus the living player when not in spectator mode. Falls back to a world count when no
+	 * context list is available.
+	 */
+	public static int countLivingCombatants(TributeEntity tribute, @Nullable TributeContext context) {
+		if (context != null && !context.activeCombatants().isEmpty()) {
+			int count = 0;
+			for (LivingEntity other : context.activeCombatants()) {
+				if (other instanceof TributeEntity otherTribute) {
+					if (otherTribute.isAlive() && otherTribute.getTributeState().isActive()) {
+						count++;
+					}
+				} else if (other instanceof Player player) {
+					if (player.isAlive() && !player.isCreative() && !player.isSpectator()) {
+						count++;
+					}
+				}
+			}
+			return Math.max(1, count);
+		}
+		return Math.max(1, countAllActiveTributes(tribute));
+	}
+
 	/** True when no other active tribute is near, so this tribute is alone and less alert. */
 	public static boolean isObserverAlone(TributeEntity tribute) {
 		return countOtherActiveTributes(tribute, GamesConfig.SNEAK_LONE_RANGE) == 0;
