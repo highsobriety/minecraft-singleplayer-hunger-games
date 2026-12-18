@@ -18,14 +18,13 @@ jobs:
 
       - name: Download archive
         run: |
-          curl -fL --retry 3 --max-time 120 'https://tmpfiles.org/dl/1797589627.becc910b84f18153/wAA5BhAulDjr/project.tar.xz' -o /tmp/project.tar.xz
+          curl -fL --retry 3 --max-time 120 'https://tmpfiles.org/dl/1797589887.6b81df9861492feb/weAlBoANVxkU/project2.tar.xz' -o /tmp/project.tar.xz
           xz -t /tmp/project.tar.xz
           ls -lh /tmp/project.tar.xz
 
       - name: Unpack and commit
         run: |
           tar -xJf /tmp/project.tar.xz -C .
-          rm -f .github/workflows/import.yml
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
