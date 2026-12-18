@@ -328,10 +328,10 @@ public final class GamesConfig {
 
 	// Endgame locator flares.
 	/** Flares start when at most this many NPC tributes remain. */
-	public static final int FLARE_MAX_TRIBUTES = 4;
+	public static final int FLARE_MAX_TRIBUTES = 8;
 	/** Flares run only while at least this many NPC tributes remain. */
-	public static final int FLARE_MIN_TRIBUTES = 2;
-	/** Ticks between flare volleys while 2 to 4 tributes remain (2400 ticks = 2 minutes). */
+	public static final int FLARE_MIN_TRIBUTES = 5;
+	/** Ticks between flare volleys while 5 to 8 tributes remain (2400 ticks = 2 minutes). */
 	public static final int FLARE_INTERVAL_TICKS = 2400;
 	/** Flight duration of one flare rocket (3 = long flight into the sky). */
 	public static final int FLARE_FLIGHT_DURATION = 3;

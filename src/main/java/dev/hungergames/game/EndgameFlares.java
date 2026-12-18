@@ -14,14 +14,14 @@ import net.minecraft.world.item.component.Fireworks;
 import java.util.List;
 
 /**
- * Red locator flares for the endgame. While 2 to 4 NPC tributes remain, every tribute
+ * Red locator flares for the late game. While 5 to 8 NPC tributes remain, every tribute
  * launches a red firework straight into the sky so the others can find each other.
  */
 public final class EndgameFlares {
 	private EndgameFlares() {
 	}
 
-	/** True when the number of living NPC tributes is in the flare range (2 to 4). */
+	/** True when the number of living NPC tributes is in the flare range (5 to 8). */
 	public static boolean shouldLaunch(int aliveTributes) {
 		return aliveTributes >= GamesConfig.FLARE_MIN_TRIBUTES && aliveTributes <= GamesConfig.FLARE_MAX_TRIBUTES;
 	}

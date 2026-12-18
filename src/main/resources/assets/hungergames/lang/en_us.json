@@ -22,5 +22,19 @@
 	"screen.hungergames.setup.cancel": "Cancel",
 	"screen.hungergames.setup.note1": "The arena builds around where you stand.",
 	"screen.hungergames.setup.note2": "You will be moved into survival mode.",
-	"screen.hungergames.setup.note2_spectator": "You will watch from above and return to normal when the Games end."
+	"screen.hungergames.setup.note2_spectator": "You will watch from above and return to normal when the Games end.",
+	"screen.hungergames.spectator.title": "Spectate tributes",
+	"screen.hungergames.spectator.left": "%s left",
+	"screen.hungergames.spectator.empty": "No tributes left.",
+	"screen.hungergames.spectator.previous": "< Prev",
+	"screen.hungergames.spectator.next": "Next >",
+	"screen.hungergames.spectator.free": "Free",
+	"screen.hungergames.spectator.free_name": "Free camera",
+	"screen.hungergames.spectator.hint": "Click a name to watch. Esc closes this list.",
+	"screen.hungergames.spectator.hud_watching": "Watching: %s",
+	"screen.hungergames.spectator.hud_hint": "%s: list   %s / %s: prev / next",
+	"key.categories.hungergames": "Hunger Games",
+	"key.hungergames.spectator_list": "Spectator tribute list",
+	"key.hungergames.spectator_previous": "Spectate previous tribute",
+	"key.hungergames.spectator_next": "Spectate next tribute"
 }

@@ -10,6 +10,9 @@ import dev.hungergames.arena.ArenaLayout;
 import dev.hungergames.config.GamesConfig;
 import dev.hungergames.entity.ModEntities;
 import dev.hungergames.entity.TributeEntity;
+import dev.hungergames.net.SpectatorControlC2SPayload;
+import dev.hungergames.net.SpectatorRosterS2CPayload;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
@@ -32,7 +35,9 @@ import net.minecraft.world.phys.Vec3;
 
 import org.jetbrains.annotations.Nullable;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -166,6 +171,7 @@ public final class HungerGamesManager {
 			// 4. Spectator mode: the player is a camera above the Cornucopia, not a tribute.
 			GameType previous = player.gameMode.getGameModeForPlayer();
 			data.setPreviousGameType(previous == GameType.SPECTATOR ? GameType.SURVIVAL : previous);
+			resetSpectatorCamera(player);
 			player.setGameMode(GameType.SPECTATOR);
 			player.teleportTo(level, center.getX() + 0.5D, center.getY() + GamesConfig.SPECTATOR_HEIGHT,
 					center.getZ() + 0.5D, 0.0F, 35.0F);
@@ -178,6 +184,9 @@ public final class HungerGamesManager {
 					+ ". You are above the Cornucopia.").withStyle(ChatFormatting.GOLD), false);
 			player.displayClientMessage(Component.literal("Watch the Games play out. You return to normal when the Games end, or use /hungergames stop to end them early.")
 					.withStyle(ChatFormatting.DARK_GRAY), false);
+			player.displayClientMessage(Component.literal("Press G for the tribute list, or [ and ] to switch tribute.")
+					.withStyle(ChatFormatting.GRAY), false);
+			sendSpectatorRoster(level, player, data);
 		} else {
 			// 4. Put the player on platform 0 in survival mode, facing the Cornucopia.
 			data.setPreviousGameType(GameType.SURVIVAL);
@@ -214,6 +223,9 @@ public final class HungerGamesManager {
 		}
 		ServerPlayer player = resolvePlayer(server, data);
 		long now = overworld.getGameTime();
+		if (data.isSpectatorMode() && player != null && now % 10L == 0L) {
+			sendSpectatorRoster(overworld, player, data);
+		}
 
 		if (data.getPhase() == GamesPhase.COUNTDOWN) {
 			long remainingTicks = data.getCountdownEndTick() - now;
@@ -336,12 +348,16 @@ public final class HungerGamesManager {
 			}
 		}
 
-		// Endgame locator flares: while 2 to 4 tributes remain, every living tribute shoots a red flare.
+		// Locator flares: while 5 to 8 tributes remain, every living tribute shoots a red flare.
 		tickFlares(overworld, data, aliveTributes);
 
 		if (player != null && data.getActionBarTicker() % 20 == 0) {
 			if (spectator) {
-				player.displayClientMessage(Component.literal("Spectating  |  Tributes left: " + aliveTributes)
+				Entity camera = player.getCamera();
+				String watched = camera instanceof TributeEntity tribute && tribute.isAlive()
+						? "Spectating: " + tribute.getDisplayName().getString()
+						: "Spectating (free camera)";
+				player.displayClientMessage(Component.literal(watched + "  |  Tributes left: " + aliveTributes)
 						.withStyle(ChatFormatting.YELLOW), true);
 			} else {
 				int totalAlive = aliveTributes + 1; // the player is alive here
@@ -353,8 +369,8 @@ public final class HungerGamesManager {
 	}
 
 	/**
-	 * Launches a red flare from each living tribute when the endgame starts and then every
-	 * 2 minutes while 2 to 4 tributes remain. Leaves the timer idle outside that range.
+	 * Launches a red flare from each living tribute when 8 tributes remain and then every
+	 * 2 minutes while 5 to 8 tributes remain. Leaves the timer idle outside that range.
 	 */
 	private static void tickFlares(ServerLevel overworld, GamesSavedData data, int aliveTributes) {
 		if (!EndgameFlares.shouldLaunch(aliveTributes)) {
@@ -381,6 +397,112 @@ public final class HungerGamesManager {
 	}
 
 	// ======================================================================================
+	// Spectator camera controls
+	// ======================================================================================
+
+	/** Handles Previous, Next, Free and direct tribute picks from the spectator UI. */
+	public static void handleSpectatorControl(ServerPlayer player, int action, int entityId) {
+		ServerLevel overworld = player.server.overworld();
+		GamesSavedData data = GamesSavedData.get(overworld);
+		if (!data.isActive() || !data.isSpectatorMode() || !player.isSpectator()
+				|| !player.getUUID().equals(data.getPlayerId())) {
+			return;
+		}
+		List<TributeEntity> alive = aliveMatchTributes(overworld, data);
+		if (alive.isEmpty()) {
+			resetSpectatorCamera(player);
+			sendSpectatorRoster(overworld, player, data);
+			return;
+		}
+		Entity camera = player.getCamera();
+		int currentIndex = -1;
+		for (int i = 0; i < alive.size(); i++) {
+			if (alive.get(i) == camera) {
+				currentIndex = i;
+				break;
+			}
+		}
+		if (action == SpectatorControlC2SPayload.ACTION_FREE) {
+			resetSpectatorCamera(player);
+			player.displayClientMessage(Component.literal("Free camera  |  Press G for the tribute list")
+					.withStyle(ChatFormatting.YELLOW), true);
+			sendSpectatorRoster(overworld, player, data);
+			return;
+		}
+		int targetIndex;
+		if (action == SpectatorControlC2SPayload.ACTION_SELECT) {
+			targetIndex = -1;
+			for (int i = 0; i < alive.size(); i++) {
+				if (alive.get(i).getId() == entityId) {
+					targetIndex = i;
+					break;
+				}
+			}
+		} else if (action == SpectatorControlC2SPayload.ACTION_NEXT) {
+			targetIndex = currentIndex < 0 ? 0 : (currentIndex + 1) % alive.size();
+		} else if (action == SpectatorControlC2SPayload.ACTION_PREVIOUS) {
+			targetIndex = currentIndex < 0 ? alive.size() - 1 : (currentIndex - 1 + alive.size()) % alive.size();
+		} else {
+			return;
+		}
+		if (targetIndex < 0 || targetIndex >= alive.size()) {
+			sendSpectatorRoster(overworld, player, data);
+			return;
+		}
+		TributeEntity target = alive.get(targetIndex);
+		player.setCamera(target);
+		player.displayClientMessage(Component.literal("Spectating: " + target.getDisplayName().getString()
+				+ "  (" + (targetIndex + 1) + "/" + alive.size() + ")").withStyle(ChatFormatting.GOLD), true);
+		sendSpectatorRoster(overworld, player, data);
+	}
+
+	/** Sends the living tribute list and the current camera target to the spectator client. */
+	private static void sendSpectatorRoster(ServerLevel overworld, ServerPlayer player, GamesSavedData data) {
+		List<TributeEntity> alive = aliveMatchTributes(overworld, data);
+		List<SpectatorRosterS2CPayload.Entry> entries = new ArrayList<>(alive.size());
+		Entity camera = player.getCamera();
+		int currentId = 0;
+		boolean cameraAlive = false;
+		for (TributeEntity tribute : alive) {
+			entries.add(new SpectatorRosterS2CPayload.Entry(tribute.getId(), tribute.getDisplayName().getString()));
+			if (camera == tribute) {
+				currentId = tribute.getId();
+				cameraAlive = true;
+			}
+		}
+		if (camera != player && !cameraAlive) {
+			player.setCamera(player);
+		}
+		ServerPlayNetworking.send(player, new SpectatorRosterS2CPayload(true, currentId, entries));
+	}
+
+	private static void sendSpectatorRosterInactive(ServerPlayer player) {
+		ServerPlayNetworking.send(player, new SpectatorRosterS2CPayload(false, 0, List.of()));
+	}
+
+	/** Living match tributes in platform order, loaded in the Overworld. */
+	private static List<TributeEntity> aliveMatchTributes(ServerLevel overworld, GamesSavedData data) {
+		Map<UUID, TributeEntity> byId = new HashMap<>();
+		for (TributeEntity tribute : loadedTributes(overworld)) {
+			byId.put(tribute.getUUID(), tribute);
+		}
+		List<TributeEntity> alive = new ArrayList<>();
+		for (UUID id : data.getTributeIds()) {
+			TributeEntity tribute = byId.get(id);
+			if (tribute != null && tribute.isAlive() && !data.isTributeDead(id)) {
+				alive.add(tribute);
+			}
+		}
+		return alive;
+	}
+
+	private static void resetSpectatorCamera(ServerPlayer player) {
+		if (player.getCamera() != player) {
+			player.setCamera(player);
+		}
+	}
+
+	// ======================================================================================
 	// Ending a match
 	// ======================================================================================
 
@@ -390,6 +512,9 @@ public final class HungerGamesManager {
 		int survivors = data.aliveTributeCount();
 		String winnerName = spectator ? lastSurvivorName(overworld, data) : null;
 		GameType restoredMode = restoreSpectatorPlayer(overworld, data, player);
+		if (spectator && player != null) {
+			sendSpectatorRosterInactive(player);
+		}
 		discardRemainingTributes(overworld, data);
 
 		if (spectator) {
@@ -443,9 +568,16 @@ public final class HungerGamesManager {
 		if (!data.isActive()) {
 			return false;
 		}
-		discardRemainingTributes(overworld, data);
+		boolean spectator = data.isSpectatorMode();
 		ServerPlayer player = resolvePlayer(server, data);
+		if (player != null) {
+			resetSpectatorCamera(player);
+		}
+		discardRemainingTributes(overworld, data);
 		GameType restoredMode = restoreSpectatorPlayer(overworld, data, player);
+		if (spectator && player != null) {
+			sendSpectatorRosterInactive(player);
+		}
 		if (player != null) {
 			player.connection.send(new ClientboundSetTitlesAnimationPacket(4, 40, 8));
 			player.connection.send(new ClientboundSetSubtitleTextPacket(Component.literal("Stopped by command.").withStyle(ChatFormatting.GRAY)));
@@ -476,6 +608,7 @@ public final class HungerGamesManager {
 		if (restore == GameType.SPECTATOR) {
 			restore = GameType.SURVIVAL;
 		}
+		resetSpectatorCamera(player);
 		player.setGameMode(restore);
 		if (data.hasPlayerLock()) {
 			Vec3 pos = data.getPlayerLockPos();
@@ -553,6 +686,12 @@ public final class HungerGamesManager {
 		}
 		message.append(Component.literal(". " + alive + " tribute" + (alive == 1 ? "" : "s") + " left.").withStyle(ChatFormatting.GRAY));
 		player.displayClientMessage(message, false);
+		if (data.isSpectatorMode()) {
+			if (player.getCamera() == tribute) {
+				resetSpectatorCamera(player);
+			}
+			sendSpectatorRoster(server.overworld(), player, data);
+		}
 	}
 
 	// ======================================================================================

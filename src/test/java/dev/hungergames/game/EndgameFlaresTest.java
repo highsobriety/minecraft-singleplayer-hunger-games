@@ -28,13 +28,14 @@ class EndgameFlaresTest {
 	}
 
 	@Test
-	void flaresOnlyRunWithTwoToFourTributesLeft() {
-		assertTrue(EndgameFlares.shouldLaunch(2));
-		assertTrue(EndgameFlares.shouldLaunch(3));
-		assertTrue(EndgameFlares.shouldLaunch(4));
+	void flaresOnlyRunWithFiveToEightTributesLeft() {
+		assertTrue(EndgameFlares.shouldLaunch(5));
+		assertTrue(EndgameFlares.shouldLaunch(6));
+		assertTrue(EndgameFlares.shouldLaunch(7));
+		assertTrue(EndgameFlares.shouldLaunch(8));
 		assertFalse(EndgameFlares.shouldLaunch(0));
-		assertFalse(EndgameFlares.shouldLaunch(1));
-		assertFalse(EndgameFlares.shouldLaunch(5));
+		assertFalse(EndgameFlares.shouldLaunch(4));
+		assertFalse(EndgameFlares.shouldLaunch(9));
 		assertFalse(EndgameFlares.shouldLaunch(23));
 	}
 
