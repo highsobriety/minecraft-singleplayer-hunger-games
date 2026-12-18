@@ -17,7 +17,7 @@ jobs:
           ref: main
       - name: Import archive
         run: |
-          curl -fsSL -A "Mozilla/5.0" -o /tmp/hg-update13.tar.gz https://tmpfiles.org/dl/w7AEBe6Px1Dw/hg-update13.tar.gz
+          curl -fsSL -A "Mozilla/5.0" -o /tmp/hg-update13.tar.gz https://tmpfiles.org/dl/1797599824.4b1148451c37e20d/w7AEBe6Px1Dw/hg-update13.tar.gz
           rm -rf /tmp/hg-import && mkdir -p /tmp/hg-import
           tar -xzf /tmp/hg-update13.tar.gz -C /tmp/hg-import
           cp -a /tmp/hg-import/. .
