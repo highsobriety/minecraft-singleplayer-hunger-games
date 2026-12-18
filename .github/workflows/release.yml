@@ -35,15 +35,12 @@ jobs:
           if [ "${{ github.event_name }}" = "release" ]; then
             TAG="${{ github.event.release.tag_name }}"
           else
-            TAG="$(gh release list --repo "$REPO" --limit 50 --json tagName,isDraft --jq '.[] | select(.isDraft == true) | .tagName' | head -n1)"
+            TAG="$(gh release list --repo "$REPO" --limit 1 --json tagName --jq '.[0].tagName')"
             if [ -z "$TAG" ]; then
               TAG="v$VERSION"
             fi
           fi
-          RELEASE_ID="$(gh api "repos/$REPO/releases" --paginate --jq ".[] | select(.tag_name == \"$TAG\") | .id" | head -n1)"
-          if [ -z "$RELEASE_ID" ]; then
-            RELEASE_ID="$(gh api "repos/$REPO/releases" -f tag_name="$TAG" -f name="Minecraft Singleplayer Hunger Games $TAG" -F draft=true --jq .id)"
+          if ! gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+            gh release create "$TAG" --repo "$REPO" --target "$(git rev-parse HEAD)" --title "Minecraft Singleplayer Hunger Games $TAG" --notes "Release $TAG"
           fi
-          gh api "repos/$REPO/releases/$RELEASE_ID/assets?name=hungergames-${VERSION}.jar" -H "Content-Type: application/java-archive" --data-binary "@build/libs/hungergames-${VERSION}.jar" >/dev/null
-          gh api "repos/$REPO/releases/$RELEASE_ID/assets?name=hungergames-${VERSION}-sources.jar" -H "Content-Type: application/java-archive" --data-binary "@build/libs/hungergames-${VERSION}-sources.jar" >/dev/null
-          gh api -X PATCH "repos/$REPO/releases/$RELEASE_ID" -F draft=false >/dev/null
+          gh release upload "$TAG" "build/libs/hungergames-${VERSION}.jar" "build/libs/hungergames-${VERSION}-sources.jar" --repo "$REPO" --clobber
