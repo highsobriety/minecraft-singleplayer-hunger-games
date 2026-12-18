@@ -173,7 +173,12 @@ public final class SimpleTributeBrain implements TributeBrain {
 			stuckTarget = target;
 			stuckTargetAttempts = 0;
 		}
-		if (++stuckTargetAttempts < GamesConfig.STUCK_TARGET_ATTEMPTS) {
+		// While swimming, retry longer before dropping a target so a brief snag does not
+		// make a tribute give up a chase in a lake or river.
+		int attemptsNeeded = tribute.isInWater()
+				? GamesConfig.STUCK_TARGET_ATTEMPTS * 2
+				: GamesConfig.STUCK_TARGET_ATTEMPTS;
+		if (++stuckTargetAttempts < attemptsNeeded) {
 			return;
 		}
 		ignoredTarget = target;

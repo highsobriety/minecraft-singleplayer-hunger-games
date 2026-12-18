@@ -2,6 +2,7 @@ package dev.hungergames.ai;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.tags.FluidTags;
 import net.minecraft.util.Mth;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.block.Blocks;
@@ -126,7 +127,10 @@ public final class TrapSensor {
 			boolean groundFound = false;
 			for (int drop = 1; drop <= 3; drop++) {
 				cursor.set(x, feetY - drop, z);
-				if (level.getBlockState(cursor).isSolid()) {
+				BlockState below = level.getBlockState(cursor);
+				// Water is swimmable, not a deadly drop. Treat it as landing support so
+				// rivers and lakes do not make the AI turn away from a chase.
+				if (below.isSolid() || below.getFluidState().is(FluidTags.WATER)) {
 					groundFound = true;
 					break;
 				}

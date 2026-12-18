@@ -342,6 +342,14 @@ class SmartTributeBrainTest {
 		assertEquals(0, TributeRoam.waypointOffsetIndex(0, 0), "normal moves try the straight waypoint first");
 		assertEquals(1, TributeRoam.waypointOffsetIndex(0, 1), "a stuck retry starts with another angle");
 		assertEquals(0, TributeRoam.waypointOffsetIndex(16, 1), "a stuck retry tries the straight line last");
+		assertTrue(GamesConfig.SWIM_SPEED > 0.0D && GamesConfig.SWIM_SPEED <= GamesConfig.TRIBUTE_RUN_SPEED,
+				"swim speed must be positive and no faster than land running");
+		assertTrue(GamesConfig.SWIM_SURFACE_DEPTH > 0.0D && GamesConfig.SWIM_SURFACE_DEPTH < 1.0D,
+				"swimmers stay just below the water surface so they do not bob out");
+		assertEquals(64.0D - GamesConfig.SWIM_SURFACE_DEPTH, TributeRoam.swimY(64.0D), 1.0E-9D,
+				"lake swim targets sit just under the water surface, not above it");
+		assertTrue(GamesConfig.SWIM_WATER_SCAN_MAX >= 16.0D && GamesConfig.SWIM_WATER_SCAN_MAX <= 64.0D,
+				"failed land paths scan a bounded distance for water");
 	}
 
 	@Test

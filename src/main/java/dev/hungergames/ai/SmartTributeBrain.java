@@ -795,7 +795,12 @@ public final class SmartTributeBrain implements TributeBrain {
 			stuckTarget = target;
 			stuckTargetAttempts = 0;
 		}
-		if (++stuckTargetAttempts < GamesConfig.STUCK_TARGET_ATTEMPTS) {
+		// While swimming, retry longer before dropping a target so a brief snag does not
+		// make a tribute give up a chase in a lake or river.
+		int attemptsNeeded = tribute.isInWater()
+				? GamesConfig.STUCK_TARGET_ATTEMPTS * 2
+				: GamesConfig.STUCK_TARGET_ATTEMPTS;
+		if (++stuckTargetAttempts < attemptsNeeded) {
 			return;
 		}
 		LivingEntity failed = target;
@@ -1253,6 +1258,12 @@ public final class SmartTributeBrain implements TributeBrain {
 	 * @return true while a sidestep is running and normal movement should pause
 	 */
 	private boolean handleTrapAvoidance(TributeEntity tribute, TributeContext context) {
+		if (tribute.isInWater()) {
+			// Trap sensor ground checks are for land. In water keep swimming or fighting.
+			sidestepTicks = 0;
+			trapCheckCooldown = 0;
+			return false;
+		}
 		if (sidestepTicks > 0) {
 			if (tribute.hasActiveMovementPath()) {
 				sidestepTicks--;

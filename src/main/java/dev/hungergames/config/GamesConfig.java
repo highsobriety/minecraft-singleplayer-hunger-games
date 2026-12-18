@@ -283,6 +283,16 @@ public final class GamesConfig {
 	public static final double NEAR_ENEMY_RANGE = 6.0;
 	/** How far (blocks) the smart brain looks for safe ground away from a trap. */
 	public static final double TRAP_ESCAPE_DISTANCE = 3.5;
+	/** How far below the water surface the swim assist keeps a tribute's feet (blocks). */
+	public static final double SWIM_SURFACE_DEPTH = 0.40D;
+	/** Horizontal swim speed used by the swim assist (blocks per tick). */
+	public static final double SWIM_SPEED = 0.18D;
+	/** Distance (blocks) at which a swim target counts as reached. */
+	public static final double SWIM_ARRIVE_DISTANCE = 0.35D;
+	/** Maximum horizontal distance (blocks) scanned for water when a land path fails. */
+	public static final double SWIM_WATER_SCAN_MAX = 48.0D;
+	/** Spacing (blocks) between water samples along a failed land path. */
+	public static final double SWIM_WATER_SAMPLE_STEP = 2.0D;
 
 	// Smart AI personalities and temporary alliances (hungergames:smart)
 	/** Chance that a random tribute gets the bold personality (must total 1 with the next chances). */

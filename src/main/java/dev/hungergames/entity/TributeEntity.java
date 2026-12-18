@@ -12,6 +12,7 @@ import dev.hungergames.ai.TributeState;
 import dev.hungergames.config.GamesConfig;
 import dev.hungergames.config.WeaponConfig;
 import dev.hungergames.game.HungerGamesManager;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -22,6 +23,7 @@ import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.tags.FluidTags;
 import net.minecraft.util.Mth;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
@@ -80,9 +82,14 @@ public class TributeEntity extends PathfinderMob {
 	private boolean hasHome;
 	/** Chosen lake route: -2 = not chosen, -1 = swim straight to the island, >= 0 = spoke index. */
 	private int lakeSpokeRoute = -2;
+	/** True while the swim assist is steering the tribute, in lake or natural water. */
 	private boolean lakeSwimActive;
 	@Nullable
 	private Vec3 lakeSwimTarget;
+	/** True once the current swim assist has entered water, so reaching land ends it. */
+	private boolean swimTouchedWater;
+	/** True when the swim target itself is in water, not on a shore or platform. */
+	private boolean swimTargetInWater;
 	/** True while the smart brain is in a killing rush and will not back off. */
 	private boolean bloodthirsty;
 	/** Shared match snapshot from the last server tick, used for fast late-game counts. */
@@ -314,12 +321,12 @@ public class TributeEntity extends PathfinderMob {
 		super.setSprinting(sprinting);
 	}
 
-	/** True while a real land path or lake swim is still moving the tribute. */
+	/** True while a real land path or swim assist is still moving the tribute. */
 	public boolean hasActiveMovementPath() {
 		return lakeSwimActive || !getNavigation().isDone();
 	}
 
-	/** True while the lake swim assist is steering the tribute. */
+	/** True while the swim assist is steering the tribute. */
 	public boolean isLakeSwimming() {
 		return lakeSwimActive;
 	}
@@ -408,34 +415,47 @@ public class TributeEntity extends PathfinderMob {
 	}
 
 	/** Swims straight to a target using the move control, ignoring normal land paths. */
-	public void startLakeSwimTo(Vec3 target, double speed) {
+	public void startSwimTo(Vec3 target, double speed) {
 		if (level().isClientSide()) {
 			return;
 		}
-		// TributeRoam calls this every tick: avoid resetting navigation and swim state when
-		// the tribute is already swimming to the same spot.
-		if (this.lakeSwimActive && isSwimming() && target.equals(this.lakeSwimTarget)) {
-			getMoveControl().setWantedPosition(target.x, target.y, target.z, speed);
-			return;
+		// TributeRoam calls this often with slightly moving targets. Keep the active swim
+		// state and only update the target, so navigation and swimming are not reset.
+		if (!this.lakeSwimActive) {
+			this.swimTouchedWater = isInWater();
 		}
 		this.lakeSwimActive = true;
 		this.lakeSwimTarget = target;
-		getNavigation().stop();
-		setSwimming(true);
+		this.swimTargetInWater = level().getFluidState(BlockPos.containing(target.x, target.y, target.z))
+				.is(FluidTags.WATER);
+		if (!getNavigation().isDone()) {
+			getNavigation().stop();
+		}
+		if (!isSwimming()) {
+			setSwimming(true);
+		}
 		setSprinting(false);
 		getMoveControl().setWantedPosition(target.x, target.y, target.z, speed);
 	}
 
-	/** Stops the lake swim assist and clears any move-control target. */
+	/** Lake arena swim helper. Uses the same general swim assist as natural water. */
+	public void startLakeSwimTo(Vec3 target, double speed) {
+		startSwimTo(target, speed);
+	}
+
+	/** Stops the swim assist and clears any move-control target. */
 	public void stopLakeSwim() {
 		if (level().isClientSide()) {
 			return;
 		}
 		if (!this.lakeSwimActive && !isSwimming()) {
+			this.swimTouchedWater = false;
 			return;
 		}
 		this.lakeSwimActive = false;
 		this.lakeSwimTarget = null;
+		this.swimTouchedWater = false;
+		this.swimTargetInWater = false;
 		if (isSwimming()) {
 			setSwimming(false);
 		}
@@ -449,30 +469,68 @@ public class TributeEntity extends PathfinderMob {
 	@Override
 	public void aiStep() {
 		if (!level().isClientSide() && lakeSwimActive && lakeSwimTarget != null) {
-			double dx = lakeSwimTarget.x - getX();
-			double dz = lakeSwimTarget.z - getZ();
-			double horizontal = Math.sqrt(dx * dx + dz * dz);
-			if (horizontal > 0.35D) {
-				double speed = 0.18D;
-				Vec3 delta = getDeltaMovement();
-				double vy = delta.y;
-				if (isInWater()) {
-					// Land mobs sink and swim very slowly in water without help. Keep the
-					// tribute at the surface and hop up when it reaches a shore edge.
-					setSwimming(true);
-					double dy = lakeSwimTarget.y - getY();
-					if (dy > 0.1D) {
-						vy = Math.max(vy, 0.055D);
-					} else if (dy > -0.5D) {
-						vy = Math.max(vy, 0.025D);
+			if (isInWater()) {
+				this.swimTouchedWater = true;
+			}
+			if (this.swimTouchedWater && !isInWater() && onGround()) {
+				// Reached the far shore or a platform after swimming. Hand over to land paths.
+				stopLakeSwim();
+			} else {
+				double dx = lakeSwimTarget.x - getX();
+				double dz = lakeSwimTarget.z - getZ();
+				double horizontal = Math.sqrt(dx * dx + dz * dz);
+				if (horizontal > GamesConfig.SWIM_ARRIVE_DISTANCE) {
+					double speed = GamesConfig.SWIM_SPEED;
+					Vec3 delta = getDeltaMovement();
+					double vy = delta.y;
+					if (isInWater()) {
+						// Land mobs sink and swim very slowly in water without help. Hold the
+						// tribute just below the surface and hop up when it reaches a shore edge.
+						setSwimming(true);
+						double dy = lakeSwimTarget.y - getY();
+						double wantVy;
+						if (dy > 0.25D) {
+							wantVy = 0.055D;
+						} else if (dy > 0.0D) {
+							wantVy = 0.018D + dy * 0.10D;
+						} else if (dy > -0.35D) {
+							wantVy = 0.012D;
+						} else {
+							wantVy = -0.02D;
+						}
+						vy = vy * 0.5D + wantVy * 0.5D;
+						if (horizontalCollision) {
+							vy = Math.max(vy, 0.28D);
+						}
 					}
-					if (horizontalCollision) {
-						vy = Math.max(vy, 0.28D);
+					setDeltaMovement(dx / horizontal * speed, vy, dz / horizontal * speed);
+					// Refresh the move control target each tick so the tribute turns toward the target.
+					getMoveControl().setWantedPosition(lakeSwimTarget.x, lakeSwimTarget.y, lakeSwimTarget.z, 1.0D);
+									} else if (isInWater() && !this.swimTargetInWater && horizontal > 1.0E-4D) {
+						// Target is a shore, spoke or platform: keep pushing toward it and hop
+						// out of the water instead of stopping just under the landing point.
+						Vec3 delta = getDeltaMovement();
+						double vy = horizontalCollision ? Math.max(delta.y, 0.28D) : delta.y;
+						setDeltaMovement(dx / horizontal * GamesConfig.SWIM_SPEED, vy,
+								dz / horizontal * GamesConfig.SWIM_SPEED);
+						getMoveControl().setWantedPosition(lakeSwimTarget.x, lakeSwimTarget.y, lakeSwimTarget.z, 1.0D);
+					} else {
+						double dy = lakeSwimTarget.y - getY();
+						if (!isInWater() || Math.abs(dy) <= 0.5D) {
+							stopLakeSwim();
+						} else {
+							Vec3 delta = getDeltaMovement();
+							if (delta.y < 0.02D) {
+								setDeltaMovement(delta.x * 0.5D, 0.025D, delta.z * 0.5D);
+							}
+						}
 					}
-				}
-				setDeltaMovement(dx / horizontal * speed, vy, dz / horizontal * speed);
-				// Refresh the move control target each tick so the tribute turns toward the target.
-				getMoveControl().setWantedPosition(lakeSwimTarget.x, lakeSwimTarget.y, lakeSwimTarget.z, 1.0D);
+			}
+		} else if (!level().isClientSide() && isInWater() && !isSwimming()) {
+			// Stay afloat while standing or attacking in water without an active swim.
+			Vec3 delta = getDeltaMovement();
+			if (delta.y < 0.0D) {
+				setDeltaMovement(delta.x, delta.y * 0.4D + 0.015D, delta.z);
 			}
 		}
 		// PathfinderMob does not advance the arm swing timer like Monster does, so without this

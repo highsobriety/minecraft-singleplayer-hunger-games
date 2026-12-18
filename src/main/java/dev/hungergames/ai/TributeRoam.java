@@ -8,6 +8,7 @@ import dev.hungergames.entity.TributeEntity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BlockTags;
+import net.minecraft.tags.FluidTags;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.block.LeavesBlock;
@@ -33,6 +34,66 @@ public final class TributeRoam {
 			1.4D, -1.4D, 1.75D, -1.75D, 2.1D, -2.1D, 2.5D, -2.5D, 3.0D, -3.0D};
 
 	private TributeRoam() {
+	}
+
+	/** Feet height used while swimming: just below the water surface. */
+	public static double swimY(double surfaceY) {
+		return surfaceY - GamesConfig.SWIM_SURFACE_DEPTH;
+	}
+
+	private static boolean isWaterBlock(ServerLevel level, int x, int y, int z) {
+		return level.getFluidState(new BlockPos(x, y, z)).is(FluidTags.WATER);
+	}
+
+	private static boolean isWaterAt(ServerLevel level, Vec3 pos) {
+		int x = Mth.floor(pos.x);
+		int z = Mth.floor(pos.z);
+		int y = Mth.floor(pos.y + 0.1D);
+		return isWaterBlock(level, x, y, z) || isWaterBlock(level, x, y - 1, z);
+	}
+
+	/** Top water surface at or just below a position, used to keep swimmers level. */
+	private static double waterSurfaceYAt(ServerLevel level, Vec3 pos) {
+		int x = Mth.floor(pos.x);
+		int z = Mth.floor(pos.z);
+		int start = Mth.floor(pos.y) + 2;
+		for (int y = start; y >= start - 5; y--) {
+			if (isWaterBlock(level, x, y, z)) {
+				return y + 1.0D;
+			}
+		}
+		return pos.y + GamesConfig.SWIM_SURFACE_DEPTH;
+	}
+
+	/**
+	 * Finds the surface of the first water column along a straight line from one point to another.
+	 * Used only after land waypoint attempts fail, so it stays cheap.
+	 */
+	@Nullable
+	private static Double pathWaterSurfaceY(ServerLevel level, Vec3 from, Vec3 to) {
+		double dx = to.x - from.x;
+		double dz = to.z - from.z;
+		double distance = Math.sqrt(dx * dx + dz * dz);
+		if (distance < 2.0D) {
+			return null;
+		}
+		double scan = Math.min(distance, GamesConfig.SWIM_WATER_SCAN_MAX);
+		int steps = Math.max(1, (int) Math.ceil(scan / GamesConfig.SWIM_WATER_SAMPLE_STEP));
+		int[] ys = {Mth.floor(from.y + 0.1D), Mth.floor(from.y - 0.6D), Mth.floor(from.y - 1.6D),
+				Mth.floor(to.y - 0.6D)};
+		for (int i = 1; i <= steps; i++) {
+			double t = i / (double) steps;
+			double px = from.x + dx * t;
+			double pz = from.z + dz * t;
+			int x = Mth.floor(px);
+			int z = Mth.floor(pz);
+			for (int y : ys) {
+				if (isWaterBlock(level, x, y, z)) {
+					return y + 1.0D;
+				}
+			}
+		}
+		return null;
 	}
 
 	/**
@@ -164,14 +225,21 @@ public final class TributeRoam {
 		double dx = x - cx;
 		double dz = z - cz;
 		double r = Math.sqrt(dx * dx + dz * dz);
+		if (r > context.arenaRadius() + 0.5D) {
+			// Natural water outside the lake arena uses the general water handling.
+			return false;
+		}
 		double destDx = destination.x - cx;
 		double destDz = destination.z - cz;
 		double destR = Math.sqrt(destDx * destDx + destDz * destDz);
+		double swimLevel = swimY(floorY);
+		ServerLevel level = (ServerLevel) tribute.level();
 		boolean onLakeLevel = Math.abs(tribute.getY() - floorY) <= 1.35D;
 		boolean onGroundLand = !tribute.isInWater() && tribute.onGround() && onLakeLevel;
 		boolean onIsland = onGroundLand && r <= island + 0.6D;
 		boolean onSpoke = onGroundLand && ArenaCenterBuilder.isOnSpokeAt(cx, cz, x, z, island, spokeOuter);
 		boolean destinationOnIsland = destR <= island + 2.5D;
+		boolean destinationInWater = isWaterAt(level, destination);
 
 		if (destinationOnIsland) {
 			if (onIsland) {
@@ -192,7 +260,7 @@ public final class TributeRoam {
 			if (route == LAKE_ROUTE_DIRECT) {
 				double angle = r > 0.01D ? Math.atan2(dz, dx) : Math.atan2(destDz, destDx);
 				double tr = Math.max(0.5D, island - 1.5D);
-				Vec3 target = new Vec3(cx + Math.cos(angle) * tr, floorY + 1.0D,
+				Vec3 target = new Vec3(cx + Math.cos(angle) * tr, swimLevel,
 						cz + Math.sin(angle) * tr);
 				tribute.startLakeSwimTo(target, speed);
 				return true;
@@ -206,7 +274,7 @@ public final class TributeRoam {
 			}
 			double angle = ArenaCenterBuilder.spokeAngle(spoke);
 			double tr = Math.max(island + 1.5D, spokeOuter - 1.0D);
-			Vec3 target = new Vec3(cx + Math.cos(angle) * tr, floorY + 1.0D,
+			Vec3 target = new Vec3(cx + Math.cos(angle) * tr, swimLevel,
 					cz + Math.sin(angle) * tr);
 			tribute.startLakeSwimTo(target, speed);
 			return true;
@@ -214,7 +282,9 @@ public final class TributeRoam {
 
 		// Destination is outside the island: leave by a spoke, or swim straight to the shore.
 		if (onIsland) {
-			int spoke = preferredSpoke(tribute, cx, cz, x, z);
+			int spoke = destinationInWater
+					? ArenaCenterBuilder.nearestSpokeIndex(cx, cz, destination.x, destination.z)
+					: preferredSpoke(tribute, cx, cz, x, z);
 			double angle = ArenaCenterBuilder.spokeAngle(spoke);
 			double tr = Math.max(island + 1.0D, spokeOuter - 1.0D);
 			Vec3 point = new Vec3(cx + Math.cos(angle) * tr, floorY, cz + Math.sin(angle) * tr);
@@ -222,6 +292,26 @@ public final class TributeRoam {
 			return moveToward(tribute, point, speed, Math.min(6.0D, maxStep));
 		}
 		if (onSpoke) {
+			if (destinationInWater) {
+				// Chase a swimmer directly from the spoke.
+				double surface = waterSurfaceYAt(level, destination);
+				Vec3 target = new Vec3(destination.x, Math.min(destination.y, swimY(surface)), destination.z);
+				tribute.startLakeSwimTo(target, speed);
+				return true;
+			}
+			if (destR <= lake + 0.5D) {
+				int hereSpoke = ArenaCenterBuilder.nearestSpokeIndex(cx, cz, x, z);
+				int destSpoke = ArenaCenterBuilder.nearestSpokeIndex(cx, cz, destination.x, destination.z);
+				if (destSpoke == hereSpoke && ArenaCenterBuilder.isOnSpokeAt(cx, cz,
+						destination.x, destination.z, island, spokeOuter)) {
+					tribute.stopLakeSwim();
+					return moveToward(tribute, destination, speed, Math.min(6.0D, maxStep));
+				}
+				// Target is on another spoke, a platform or over the water: swim across.
+				Vec3 target = new Vec3(destination.x, swimLevel, destination.z);
+				tribute.startLakeSwimTo(target, speed);
+				return true;
+			}
 			if (r < spokeOuter - 1.0D) {
 				int spoke = ArenaCenterBuilder.nearestSpokeIndex(cx, cz, x, z);
 				double angle = ArenaCenterBuilder.spokeAngle(spoke);
@@ -232,11 +322,16 @@ public final class TributeRoam {
 			}
 			return false;
 		}
-		if (onGroundLand && r > lake + 0.5D) {
+		if (onGroundLand) {
 			return false;
 		}
 		// In the water or on a pillar over the water: swim straight toward the destination.
-		Vec3 target = new Vec3(destination.x, floorY + 1.0D, destination.z);
+		double targetY = swimLevel;
+		if (destinationInWater) {
+			double surface = waterSurfaceYAt(level, destination);
+			targetY = Math.min(destination.y, swimY(surface));
+		}
+		Vec3 target = new Vec3(destination.x, targetY, destination.z);
 		tribute.startLakeSwimTo(target, speed);
 		return true;
 	}
@@ -271,7 +366,24 @@ public final class TributeRoam {
 	 * @return true when a path or lake swim was started
 	 */
 	public static boolean moveToward(TributeEntity tribute, Vec3 destination, double speed, double maxStep) {
-		// A land move replaces any old lake swim so the move control cannot override the path.
+		ServerLevel serverLevel = tribute.level() instanceof ServerLevel level ? level : null;
+		if (serverLevel != null) {
+			boolean inWater = tribute.isInWater();
+			boolean destinationInWater = isWaterAt(serverLevel, destination);
+			if (inWater || destinationInWater) {
+				// Natural water and any water outside the lake footprint: swim straight.
+				double targetY;
+				if (destinationInWater) {
+					double surface = waterSurfaceYAt(serverLevel, destination);
+					targetY = Math.min(destination.y, swimY(surface));
+				} else {
+					targetY = Math.min(destination.y, tribute.getY());
+				}
+				tribute.startSwimTo(new Vec3(destination.x, targetY, destination.z), speed);
+				return true;
+			}
+		}
+		// A land move replaces any old swim so the move control cannot override the path.
 		tribute.stopLakeSwim();
 		double dx = destination.x - tribute.getX();
 		double dz = destination.z - tribute.getZ();
@@ -318,8 +430,17 @@ public final class TributeRoam {
 				}
 			}
 		}
-		// No walkable land waypoint found: move part of the way at the current height instead
-		// of the destination height, so a hill or unreachable target block does not fail the path.
+		// No walkable land waypoint found. If the straight line crosses water (a river
+		// between the tribute and its target), swim across instead of failing the path.
+		if (serverLevel != null) {
+			Double waterSurface = pathWaterSurfaceY(serverLevel, tribute.position(), destination);
+			if (waterSurface != null) {
+				tribute.startSwimTo(new Vec3(destination.x, swimY(waterSurface), destination.z), speed);
+				return true;
+			}
+		}
+		// Fall back to moving part of the way at the current height instead of the
+		// destination height, so a hill or unreachable target block does not fail the path.
 		double fallbackStep = Math.max(1.0D, Math.min(horizontal, step * 0.5D));
 		double wx = originX + dx / horizontal * fallbackStep;
 		double wz = originZ + dz / horizontal * fallbackStep;
