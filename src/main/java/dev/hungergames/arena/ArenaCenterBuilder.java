@@ -56,7 +56,7 @@ public final class ArenaCenterBuilder {
 	/** Sets a block relative to a center column using a shared mutable cursor, to avoid allocations. */
 	private static void setAt(ServerLevel level, BlockPos.MutableBlockPos cursor, int x, int y, int z, BlockState state) {
 		cursor.set(x, y, z);
-		level.setBlock(cursor, state, 2);
+		level.setBlock(cursor, state, ArenaBuilder.ARENA_BLOCK_FLAGS);
 	}
 
 	/** Radius of the stone island (the old central plaza) under the Cornucopia in a lake arena. */
@@ -232,13 +232,13 @@ public final class ArenaCenterBuilder {
 					continue;
 				}
 				cursor.set(wx, floorY, wz);
-				level.setBlock(cursor, water, 2);
+				level.setBlock(cursor, water, ArenaBuilder.ARENA_BLOCK_FLAGS);
 				for (int depth = 1; depth < GamesConfig.LAKE_DEPTH; depth++) {
 					cursor.setY(floorY - depth);
-					level.setBlock(cursor, water, 2);
+					level.setBlock(cursor, water, ArenaBuilder.ARENA_BLOCK_FLAGS);
 				}
 				cursor.set(wx, floorY - GamesConfig.LAKE_DEPTH, wz);
-				level.setBlock(cursor, lakeBedBlock(theme, random), 2);
+				level.setBlock(cursor, lakeBedBlock(theme, random), ArenaBuilder.ARENA_BLOCK_FLAGS);
 			}
 		}
 		// The Cornucopia sits on the central island, with its chests around it.
@@ -366,13 +366,13 @@ public final class ArenaCenterBuilder {
 				if (r > 4.0D) {
 					continue;
 				}
-				level.setBlock(floorCenter.offset(dx, 1, dz), r > 3.0D ? quartz : smooth, 2);
+				level.setBlock(floorCenter.offset(dx, 1, dz), r > 3.0D ? quartz : smooth, ArenaBuilder.ARENA_BLOCK_FLAGS);
 			}
 		}
 		for (int dx = -2; dx <= 2; dx++) {
 			for (int dz = -2; dz <= 2; dz++) {
 				if (dx * dx + dz * dz <= 7) {
-					level.setBlock(floorCenter.offset(dx, 2, dz), white, 2);
+					level.setBlock(floorCenter.offset(dx, 2, dz), white, ArenaBuilder.ARENA_BLOCK_FLAGS);
 				}
 			}
 		}
@@ -397,7 +397,7 @@ public final class ArenaCenterBuilder {
 							default -> quartz;
 						};
 						level.setBlock(floorCenter.offset(shard.ox() + shiftX + ox, 3 + dy,
-								shard.oz() + shiftZ + oz), state, 2);
+								shard.oz() + shiftZ + oz), state, ArenaBuilder.ARENA_BLOCK_FLAGS);
 					}
 				}
 			}
@@ -415,9 +415,9 @@ public final class ArenaCenterBuilder {
 			int dx = (int) Math.round(Math.cos(angle) * radius);
 			int dz = (int) Math.round(Math.sin(angle) * radius);
 			BlockPos pos = floorCenter.offset(dx, 1, dz);
-			level.setBlock(pos, base, 2);
-			level.setBlock(pos.above(), middle, 2);
-			level.setBlock(pos.above(2), top, 2);
+			level.setBlock(pos, base, ArenaBuilder.ARENA_BLOCK_FLAGS);
+			level.setBlock(pos.above(), middle, ArenaBuilder.ARENA_BLOCK_FLAGS);
+			level.setBlock(pos.above(2), top, ArenaBuilder.ARENA_BLOCK_FLAGS);
 		}
 	}
 
@@ -484,13 +484,13 @@ public final class ArenaCenterBuilder {
 				double r = Math.sqrt((double) dx * dx + (double) dz * dz);
 				if (r <= daisRadius) {
 					// A raised round dais under the monolith; it stays clear of the chest ring.
-					level.setBlock(floorCenter.offset(dx, 1, dz), r > daisRadius - 1.0D ? accent : stone, 2);
+					level.setBlock(floorCenter.offset(dx, 1, dz), r > daisRadius - 1.0D ? accent : stone, ArenaBuilder.ARENA_BLOCK_FLAGS);
 					continue;
 				}
 				if (Math.abs(r - ringRadius) <= 1.8D) {
 					// A worn stone path ring around the standing stones.
 					level.setBlock(floorCenter.offset(dx, 0, dz),
-							Math.floorMod(dx + dz, 2) == 0 ? accent : stone, 2);
+							Math.floorMod(dx + dz, 2) == 0 ? accent : stone, ArenaBuilder.ARENA_BLOCK_FLAGS);
 				}
 			}
 		}
@@ -507,10 +507,10 @@ public final class ArenaCenterBuilder {
 				for (int oz = 0; oz <= 1; oz++) {
 					for (int dy = 1; dy <= height; dy++) {
 						BlockState state = dy % 3 == 0 || dy == height ? accent : stone;
-						level.setBlock(floorCenter.offset(bx + ox, dy, bz + oz), state, 2);
+						level.setBlock(floorCenter.offset(bx + ox, dy, bz + oz), state, ArenaBuilder.ARENA_BLOCK_FLAGS);
 					}
 					if (lit) {
-						level.setBlock(floorCenter.offset(bx + ox, height + 1, bz + oz), light, 2);
+						level.setBlock(floorCenter.offset(bx + ox, height + 1, bz + oz), light, ArenaBuilder.ARENA_BLOCK_FLAGS);
 					}
 				}
 			}
@@ -523,12 +523,12 @@ public final class ArenaCenterBuilder {
 			for (int ox = -reach; ox <= reach; ox++) {
 				for (int oz = -reach; oz <= reach; oz++) {
 					BlockState state = dy % 3 == 0 ? accent : stone;
-					level.setBlock(floorCenter.offset(ox, dy, oz), state, 2);
+					level.setBlock(floorCenter.offset(ox, dy, oz), state, ArenaBuilder.ARENA_BLOCK_FLAGS);
 				}
 			}
 		}
-		level.setBlock(floorCenter.offset(0, totalHeight + 1, 0), light, 2);
-		level.setBlock(floorCenter.offset(0, totalHeight + 2, 0), accent, 2);
+		level.setBlock(floorCenter.offset(0, totalHeight + 1, 0), light, ArenaBuilder.ARENA_BLOCK_FLAGS);
+		level.setBlock(floorCenter.offset(0, totalHeight + 2, 0), accent, ArenaBuilder.ARENA_BLOCK_FLAGS);
 		return CornucopiaBuilder.placeCenterChests(level, floorCenter, random, settings);
 	}
 
@@ -615,10 +615,10 @@ public final class ArenaCenterBuilder {
 							|| isMazeGateOpen(dx, dz, ring)) {
 						continue;
 					}
-					level.setBlock(floorCenter.offset(dx, 1, dz), wallState, 2);
-					level.setBlock(floorCenter.offset(dx, 2, dz), wallState, 2);
+					level.setBlock(floorCenter.offset(dx, 1, dz), wallState, ArenaBuilder.ARENA_BLOCK_FLAGS);
+					level.setBlock(floorCenter.offset(dx, 2, dz), wallState, ArenaBuilder.ARENA_BLOCK_FLAGS);
 					if (capState != null) {
-						level.setBlock(floorCenter.offset(dx, 3, dz), capState, 2);
+						level.setBlock(floorCenter.offset(dx, 3, dz), capState, ArenaBuilder.ARENA_BLOCK_FLAGS);
 					}
 					break;
 				}
@@ -640,15 +640,15 @@ public final class ArenaCenterBuilder {
 				int px = (int) Math.round(ux * postRadius + tx * sideOffset * side);
 				int pz = (int) Math.round(uz * postRadius + tz * sideOffset * side);
 				for (int dy = 1; dy <= 3; dy++) {
-					level.setBlock(floorCenter.offset(px, dy, pz), post, 2);
+					level.setBlock(floorCenter.offset(px, dy, pz), post, ArenaBuilder.ARENA_BLOCK_FLAGS);
 				}
-				level.setBlock(floorCenter.offset(px, 4, pz), light, 2);
+				level.setBlock(floorCenter.offset(px, 4, pz), light, ArenaBuilder.ARENA_BLOCK_FLAGS);
 			}
 		}
 		// A small lantern pillar marks the middle of the maze.
-		level.setBlock(floorCenter.offset(0, 1, 0), post, 2);
-		level.setBlock(floorCenter.offset(0, 2, 0), post, 2);
-		level.setBlock(floorCenter.offset(0, 3, 0), light, 2);
+		level.setBlock(floorCenter.offset(0, 1, 0), post, ArenaBuilder.ARENA_BLOCK_FLAGS);
+		level.setBlock(floorCenter.offset(0, 2, 0), post, ArenaBuilder.ARENA_BLOCK_FLAGS);
+		level.setBlock(floorCenter.offset(0, 3, 0), light, ArenaBuilder.ARENA_BLOCK_FLAGS);
 		return CornucopiaBuilder.placeCenterChests(level, floorCenter, random, settings);
 	}
 
@@ -678,14 +678,14 @@ public final class ArenaCenterBuilder {
 				double r = Math.sqrt((double) dx * dx + (double) dz * dz);
 				if (r <= plinthRadius) {
 					level.setBlock(floorCenter.offset(dx, 1, dz),
-							r > plinthRadius - 0.9D ? accent : stone, 2);
+							r > plinthRadius - 0.9D ? accent : stone, ArenaBuilder.ARENA_BLOCK_FLAGS);
 				}
 			}
 		}
 		// Five campfires form one big blaze on the plinth.
 		int[][] fires = {{0, 0}, {1, 0}, {-1, 0}, {0, 1}, {0, -1}};
 		for (int[] fire : fires) {
-			level.setBlock(floorCenter.offset(fire[0], 2, fire[1]), campfire, 2);
+			level.setBlock(floorCenter.offset(fire[0], 2, fire[1]), campfire, ArenaBuilder.ARENA_BLOCK_FLAGS);
 		}
 
 		int benchCount = GamesConfig.BONFIRE_BENCH_COUNT;
@@ -699,7 +699,7 @@ public final class ArenaCenterBuilder {
 			for (int step = -1; step <= 1; step++) {
 				int px = (int) Math.round(ux * benchRadius + tx * step);
 				int pz = (int) Math.round(uz * benchRadius + tz * step);
-				level.setBlock(floorCenter.offset(px, 1, pz), benchState, 2);
+				level.setBlock(floorCenter.offset(px, 1, pz), benchState, ArenaBuilder.ARENA_BLOCK_FLAGS);
 			}
 		}
 
@@ -710,9 +710,9 @@ public final class ArenaCenterBuilder {
 			int px = (int) Math.round(Math.cos(angle) * postRadius);
 			int pz = (int) Math.round(Math.sin(angle) * postRadius);
 			for (int dy = 1; dy <= 3; dy++) {
-				level.setBlock(floorCenter.offset(px, dy, pz), benchState, 2);
+				level.setBlock(floorCenter.offset(px, dy, pz), benchState, ArenaBuilder.ARENA_BLOCK_FLAGS);
 			}
-			level.setBlock(floorCenter.offset(px, 4, pz), light, 2);
+			level.setBlock(floorCenter.offset(px, 4, pz), light, ArenaBuilder.ARENA_BLOCK_FLAGS);
 		}
 		return CornucopiaBuilder.placeCenterChests(level, floorCenter, random, settings);
 	}
@@ -907,7 +907,7 @@ public final class ArenaCenterBuilder {
 			int pz = cz + (int) Math.round(Math.sin(angle) * clusterRadius);
 			cursor.set(px, floorY + 1, pz);
 			if (level.getBlockState(cursor).isAir()) {
-				level.setBlock(cursor, i % 2 == 0 ? clusterUp : largeBudUp, 2);
+				level.setBlock(cursor, i % 2 == 0 ? clusterUp : largeBudUp, ArenaBuilder.ARENA_BLOCK_FLAGS);
 			}
 		}
 		return CornucopiaBuilder.placeCenterChests(level, floorCenter, random, settings);
@@ -1010,7 +1010,7 @@ public final class ArenaCenterBuilder {
 			BlockState plant = random.nextBoolean() ? Blocks.RED_MUSHROOM.defaultBlockState()
 					: Blocks.BROWN_MUSHROOM.defaultBlockState();
 			cursor.set(px, floorY + 1, pz);
-			level.setBlock(cursor, plant, 2);
+			level.setBlock(cursor, plant, ArenaBuilder.ARENA_BLOCK_FLAGS);
 		}
 		return CornucopiaBuilder.placeCenterChests(level, floorCenter, random, settings);
 	}

@@ -133,7 +133,7 @@ public final class ArenaCenterDecor {
 		if (!current.isAir() && !current.canBeReplaced()) {
 			return false;
 		}
-		level.setBlock(pos, state, 2);
+		level.setBlock(pos, state, ArenaBuilder.ARENA_BLOCK_FLAGS);
 		return true;
 	}
 

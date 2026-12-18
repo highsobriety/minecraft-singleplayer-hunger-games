@@ -37,6 +37,9 @@ import java.util.Set;
  * structures come from {@link ArenaStructures}.</p>
  */
 public final class ArenaBuilder {
+	/** Block flags for arena edits: send updates to clients and never drop items from broken plants. */
+	public static final int ARENA_BLOCK_FLAGS = Block.UPDATE_CLIENTS | Block.UPDATE_SUPPRESS_DROPS;
+
 	private ArenaBuilder() {
 	}
 
@@ -67,6 +70,8 @@ public final class ArenaBuilder {
 		chestPositions.addAll(ArenaStructures.build(level, floorCenter, random, settings, theme));
 		// The dome always scales with the arena radius, so bigger arenas get a bigger dome.
 		ArenaDome.build(level, floorCenter, settings);
+		// Clear any items or stray mobs left on the flat floor by generation.
+		ArenaCleanup.clearFloorEntities(level, floorCenter, settings);
 		ArenaWildlife.spawn(level, floorCenter, random, settings, theme);
 		return List.copyOf(chestPositions);
 	}
@@ -169,7 +174,7 @@ public final class ArenaBuilder {
 				cursor.setY(floorY + 1);
 				if (level.getBlockState(cursor).isAir()) {
 					Block plant = cover[random.nextInt(cover.length)];
-					level.setBlock(cursor, plant.defaultBlockState(), 2);
+					level.setBlock(cursor, plant.defaultBlockState(), ARENA_BLOCK_FLAGS);
 				}
 			}
 		}
@@ -189,13 +194,13 @@ public final class ArenaBuilder {
 					boolean isCenter = ox == 0 && oz == 0;
 					boolean isCorner = Math.abs(ox) == half && Math.abs(oz) == half;
 					BlockState state = isCenter ? center : (isCorner ? corner : base);
-					level.setBlock(column.offset(ox, 0, oz), state, 2);
+					level.setBlock(column.offset(ox, 0, oz), state, ARENA_BLOCK_FLAGS);
 				}
 			}
 			if (centerStyle == ArenaCenterStyle.LAKE) {
 				// A pillar from the platform down through the water to the lake bed.
 				for (int depth = 0; depth >= -GamesConfig.LAKE_DEPTH; depth--) {
-					level.setBlock(column.offset(0, -GamesConfig.PLATFORM_HEIGHT + depth, 0), base, 2);
+					level.setBlock(column.offset(0, -GamesConfig.PLATFORM_HEIGHT + depth, 0), base, ARENA_BLOCK_FLAGS);
 				}
 			}
 		}
@@ -386,7 +391,7 @@ public final class ArenaBuilder {
 		for (int y = 1; y <= trunkHeight; y++) {
 			BlockPos trunkPos = trunkBase.above(y);
 			if (level.getBlockState(trunkPos).isAir() || level.getBlockState(trunkPos).canBeReplaced()) {
-				level.setBlock(trunkPos, log.defaultBlockState(), 2);
+				level.setBlock(trunkPos, log.defaultBlockState(), ARENA_BLOCK_FLAGS);
 			}
 		}
 		BlockState leafState = leaves.defaultBlockState()
@@ -407,7 +412,7 @@ public final class ArenaBuilder {
 				}
 				BlockPos leafPos = trunkBase.offset(dx, relativeY, dz);
 				if (level.getBlockState(leafPos).isAir()) {
-					level.setBlock(leafPos, leafState, 2);
+					level.setBlock(leafPos, leafState, ARENA_BLOCK_FLAGS);
 				}
 			}
 		}
@@ -415,7 +420,7 @@ public final class ArenaBuilder {
 
 	private static void setIfChanged(ServerLevel level, BlockPos pos, BlockState state) {
 		if (level.getBlockState(pos) != state) {
-			level.setBlock(pos, state, 2);
+			level.setBlock(pos, state, ARENA_BLOCK_FLAGS);
 		}
 	}
 }

@@ -374,12 +374,12 @@ public final class ArenaStructures {
 					if (isSupport(belowState)) {
 						break;
 					}
-					level.setBlock(fillPos, filler, 2);
+					level.setBlock(fillPos, filler, ArenaBuilder.ARENA_BLOCK_FLAGS);
 				}
 				for (int oy = 1; oy <= 18; oy++) {
 					BlockPos pos = base.offset(ox, oy, oz);
 					if (!level.getBlockState(pos).isAir()) {
-						level.setBlock(pos, air, 2);
+						level.setBlock(pos, air, ArenaBuilder.ARENA_BLOCK_FLAGS);
 					}
 				}
 			}
@@ -415,7 +415,7 @@ public final class ArenaStructures {
 				BlockPos above = groundPos.above();
 				if (level.getBlockState(above).isAir()) {
 					Block plant = cover[random.nextInt(cover.length)];
-					level.setBlock(above, plant.defaultBlockState(), 2);
+					level.setBlock(above, plant.defaultBlockState(), ArenaBuilder.ARENA_BLOCK_FLAGS);
 					placed++;
 				}
 				break;
@@ -426,7 +426,7 @@ public final class ArenaStructures {
 	/** Sets a block only when its state changes, so repeated layout writes skip extra block updates. */
 	private static void setIfChanged(ServerLevel level, BlockPos pos, BlockState state) {
 		if (level.getBlockState(pos) != state) {
-			level.setBlock(pos, state, 2);
+			level.setBlock(pos, state, ArenaBuilder.ARENA_BLOCK_FLAGS);
 		}
 	}
 
@@ -497,12 +497,12 @@ public final class ArenaStructures {
 					if (isSupport(level.getBlockState(fillPos))) {
 						break;
 					}
-					level.setBlock(fillPos, filler, 2);
+					level.setBlock(fillPos, filler, ArenaBuilder.ARENA_BLOCK_FLAGS);
 				}
 				for (int oy = 1; oy <= 12; oy++) {
 					BlockPos pos = base.offset(ox, oy, oz);
 					if (!level.getBlockState(pos).isAir()) {
-						level.setBlock(pos, air, 2);
+						level.setBlock(pos, air, ArenaBuilder.ARENA_BLOCK_FLAGS);
 					}
 				}
 			}
@@ -577,7 +577,7 @@ public final class ArenaStructures {
 			return;
 		}
 		Direction facing = Direction.Plane.HORIZONTAL.getRandomDirection(random);
-		level.setBlock(pos, Blocks.CHEST.defaultBlockState().setValue(ChestBlock.FACING, facing), 2);
+		level.setBlock(pos, Blocks.CHEST.defaultBlockState().setValue(ChestBlock.FACING, facing), ArenaBuilder.ARENA_BLOCK_FLAGS);
 		if (level.getBlockEntity(pos) instanceof ChestBlockEntity chest) {
 			LootTable.stockChest(chest, random);
 			chests.add(pos.immutable());

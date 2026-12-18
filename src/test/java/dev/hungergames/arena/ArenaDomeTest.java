@@ -189,5 +189,13 @@ class ArenaDomeTest {
 		for (ArenaTheme theme : ArenaTheme.values()) {
 			assertTrue(ArenaWildlife.typesFor(theme).length > 0, "theme " + theme + " needs wildlife");
 		}
+
+		// Arena edits suppress item drops and still send client updates.
+		assertTrue((ArenaBuilder.ARENA_BLOCK_FLAGS & net.minecraft.world.level.block.Block.UPDATE_SUPPRESS_DROPS) != 0);
+		assertTrue((ArenaBuilder.ARENA_BLOCK_FLAGS & net.minecraft.world.level.block.Block.UPDATE_CLIENTS) != 0);
+		// Floor cleanup uses the flat circular base, not the square corners.
+		assertTrue(ArenaCleanup.isInsideFlatArea(34.0D, 0.0D, 42.0D));
+		assertFalse(ArenaCleanup.isInsideFlatArea(42.0D, 42.0D, 42.0D));
+		assertTrue(ArenaCleanup.isInsideFlatArea(21.0D, 21.0D, 42.0D));
 	}
 }

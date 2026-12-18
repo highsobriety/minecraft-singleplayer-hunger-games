@@ -128,7 +128,7 @@ public final class CornucopiaBuilder {
 					boolean inWall = dist >= radius - WALL_THICKNESS;
 					boolean closedTip = bestT > 0.95;
 					if (insideHorn && (inWall || closedTip)) {
-						level.setBlock(floorCenter.offset(dx, dy, dz), hornBlock(bestT, style), 2);
+						level.setBlock(floorCenter.offset(dx, dy, dz), hornBlock(bestT, style), ArenaBuilder.ARENA_BLOCK_FLAGS);
 					}
 				}
 			}
@@ -141,7 +141,7 @@ public final class CornucopiaBuilder {
 		for (int dx = 2; dx <= 8; dx++) {
 			for (int dy = 1; dy <= 3; dy++) {
 				for (int dz = -1; dz <= 1; dz++) {
-					level.setBlock(floorCenter.offset(dx, dy, dz), air, 2);
+					level.setBlock(floorCenter.offset(dx, dy, dz), air, ArenaBuilder.ARENA_BLOCK_FLAGS);
 				}
 			}
 		}
@@ -155,7 +155,7 @@ public final class CornucopiaBuilder {
 				continue;
 			}
 			Direction facing = offset[1] < 0 ? Direction.SOUTH : Direction.NORTH;
-			level.setBlock(pos, Blocks.CHEST.defaultBlockState().setValue(ChestBlock.FACING, facing), 2);
+			level.setBlock(pos, Blocks.CHEST.defaultBlockState().setValue(ChestBlock.FACING, facing), ArenaBuilder.ARENA_BLOCK_FLAGS);
 			if (level.getBlockEntity(pos) instanceof ChestBlockEntity chest) {
 				LootTable.stockInnerChest(chest, random);
 				placed.add(pos.immutable());
@@ -180,7 +180,7 @@ public final class CornucopiaBuilder {
 					continue;
 				}
 				Direction facing = cardinalDirection(dx, dz);
-				level.setBlock(chestPos, Blocks.CHEST.defaultBlockState().setValue(ChestBlock.FACING, facing), 2);
+				level.setBlock(chestPos, Blocks.CHEST.defaultBlockState().setValue(ChestBlock.FACING, facing), ArenaBuilder.ARENA_BLOCK_FLAGS);
 				if (level.getBlockEntity(chestPos) instanceof ChestBlockEntity chest) {
 					LootTable.stockChest(chest, random);
 					placed.add(chestPos.immutable());

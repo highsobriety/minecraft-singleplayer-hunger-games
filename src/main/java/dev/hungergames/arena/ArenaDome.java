@@ -178,7 +178,7 @@ public final class ArenaDome {
 			cursor.set(floorCenter.getX() + dx, y, floorCenter.getZ() + dz);
 			boolean band = GamesConfig.DOME_BAND_INTERVAL > 0
 					&& Math.floorMod(y - floorY, GamesConfig.DOME_BAND_INTERVAL) == 0;
-			level.setBlock(cursor, band ? BAND_STATE : SHELL_STATE, 2);
+			level.setBlock(cursor, band ? BAND_STATE : SHELL_STATE, ArenaBuilder.ARENA_BLOCK_FLAGS);
 		});
 		// Keep the bounds consistent with the vertical clamping used above.
 		ArenaDomeData.get(dataLevel(level)).setBounds(new Bounds(floorCenter.immutable(), radius, height, depth));
