@@ -28,8 +28,10 @@ public record MatchSettings(int arenaRadius, int countdownSeconds, int tributeCo
 	public static final int MIN_COUNTDOWN_SECONDS = 3;
 	public static final int MAX_COUNTDOWN_SECONDS = 60;
 	public static final int MIN_TRIBUTE_COUNT = 1;
-	/** There are 23 tribute names and skins, so 23 is the upper limit. */
+	/** Play mode holds 23 NPCs because the player is the 24th tribute. */
 	public static final int MAX_TRIBUTE_COUNT = GamesConfig.GAME_TRIBUTE_COUNT;
+	/** Spectator mode allows 24 NPCs because one AI fills the player's spot. */
+	public static final int MAX_SPECTATOR_TRIBUTE_COUNT = GamesConfig.SPECTATOR_TRIBUTE_COUNT;
 	public static final int MIN_CHEST_COUNT = 4;
 	public static final int MAX_CHEST_COUNT = 24;
 
@@ -57,7 +59,8 @@ public record MatchSettings(int arenaRadius, int countdownSeconds, int tributeCo
 	public MatchSettings {
 		arenaRadius = Mth.clamp(arenaRadius, MIN_ARENA_RADIUS, MAX_ARENA_RADIUS);
 		countdownSeconds = Mth.clamp(countdownSeconds, MIN_COUNTDOWN_SECONDS, MAX_COUNTDOWN_SECONDS);
-		tributeCount = Mth.clamp(tributeCount, MIN_TRIBUTE_COUNT, MAX_TRIBUTE_COUNT);
+		int maxTributes = spectator ? MAX_SPECTATOR_TRIBUTE_COUNT : MAX_TRIBUTE_COUNT;
+		tributeCount = Mth.clamp(tributeCount, MIN_TRIBUTE_COUNT, maxTributes);
 		chestCount = Mth.clamp(chestCount, MIN_CHEST_COUNT, MAX_CHEST_COUNT);
 	}
 
@@ -71,9 +74,9 @@ public record MatchSettings(int arenaRadius, int countdownSeconds, int tributeCo
 		return (int) Math.floor(domeRadius()) * 2 + 1;
 	}
 
-	/** One platform for the player plus one for each NPC tribute. */
+	/** Play mode adds a platform 0 for the player; spectator mode uses a platform for every tribute. */
 	public int platformCount() {
-		return tributeCount + 1;
+		return spectator ? tributeCount : tributeCount + 1;
 	}
 
 	public double scale() {

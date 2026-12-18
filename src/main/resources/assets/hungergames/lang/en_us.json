@@ -25,7 +25,7 @@
 	"screen.hungergames.setup.cancel": "Cancel",
 	"screen.hungergames.setup.note1": "Arena numbers: flat base / dome width in blocks.",
 	"screen.hungergames.setup.note2": "Builds around where you stand. You will play in survival mode.",
-	"screen.hungergames.setup.note2_spectator": "You will watch from above and return when the Games end.",
+	"screen.hungergames.setup.note2_spectator": "You will watch from above. Your spot goes to an AI tribute.",
 	"screen.hungergames.spectator.title": "Spectate tributes",
 	"screen.hungergames.spectator.left": "%s left",
 	"screen.hungergames.spectator.empty": "No tributes left.",

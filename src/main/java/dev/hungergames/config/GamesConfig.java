@@ -33,9 +33,13 @@ public final class GamesConfig {
 	// Match setup
 	// ---------------------------------------------------------------------
 
-	/** Number of NPC tributes. The player is the extra (24th) tribute. */
+	/** Default NPC tributes in play mode. The player is the extra (24th) tribute. */
 	public static final int GAME_TRIBUTE_COUNT = 23;
-	/** Total starting platforms: one for the player plus one for each NPC tribute. */
+	/** Maximum NPC tributes in spectator mode: one AI fills the player's spot. */
+	public static final int SPECTATOR_TRIBUTE_COUNT = 24;
+	/** Total tribute names and skins available for a full 24-tribute match. */
+	public static final int TRIBUTE_SKIN_COUNT = 24;
+	/** Total starting platforms in play mode: one for the player plus one for each NPC tribute. */
 	public static final int GAME_PLATFORM_COUNT = GAME_TRIBUTE_COUNT + 1;
 	/** Seconds shown on the countdown before the tributes are released. */
 	public static final int COUNTDOWN_SECONDS = 10;
@@ -707,13 +711,13 @@ public final class GamesConfig {
 	public static final int AXE_COOLDOWN_TICKS = 24;
 
 	// ---------------------------------------------------------------------
-	// Tribute names and name colors (index 0 is the first NPC, index 22 the last)
+	// Tribute names and name colors (index 0 is the first NPC, index 23 the last)
 	// ---------------------------------------------------------------------
 
 	public static final String[] TRIBUTE_NAMES = {
 			"Astra", "Bram", "Cinder", "Dax", "Echo", "Flint", "Gale", "Hazel",
 			"Ivo", "Juniper", "Kestrel", "Lark", "Moss", "Nyx", "Onyx", "Piper",
-			"Quill", "Rook", "Sable", "Thorn", "Uma", "Vale", "Wren"
+			"Quill", "Rook", "Sable", "Thorn", "Uma", "Vale", "Wren", "Yarrow"
 	};
 
 	/**
@@ -724,7 +728,7 @@ public final class GamesConfig {
 			"Katniss Everdeen", "Peeta Mellark", "Rue", "Thresh", "Cato", "Clove", "Marvel", "Glimmer",
 			"Foxface", "District 3 Girl", "District 3 Boy", "District 4 Girl", "District 4 Boy",
 			"District 5 Boy", "District 6 Girl", "District 6 Boy", "District 7 Girl", "District 7 Boy",
-			"District 8 Girl", "District 8 Boy", "District 9 Girl", "District 9 Boy", "District 10 Girl"
+			"District 8 Girl", "District 8 Boy", "District 9 Girl", "District 9 Boy", "District 10 Girl", "District 10 Boy"
 	};
 
 	private static final ChatFormatting[] TRIBUTE_COLOR_PALETTE = {

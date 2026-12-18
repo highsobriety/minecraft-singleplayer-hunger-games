@@ -14,7 +14,7 @@ A singleplayer **Hunger Games** mod for **Minecraft Java 1.21.1** on **Fabric**.
 | Java | **Java 21** |
 | Fabric Loader | **0.16.0+** (tested on **0.20.1**) |
 | Fabric API | **`0.116.19+1.21.1`** |
-| Mod file | **`hungergames-1.4.17.jar`** from the [latest release](https://github.com/highsobriety/minecraft-singleplayer-hunger-games/releases/latest) |
+| Mod file | **`hungergames-1.4.18.jar`** from the [latest release](https://github.com/highsobriety/minecraft-singleplayer-hunger-games/releases/latest) |
 | OS | Windows, macOS or Linux |
 
 ## Install
@@ -24,7 +24,7 @@ A singleplayer **Hunger Games** mod for **Minecraft Java 1.21.1** on **Fabric**.
 1. Open Prism Launcher and sign in.
 2. **Add Instance** → Minecraft **1.21.1** → **Fabric** with loader **0.20.1** (or any 0.16.0+) → name it `Hunger Games`.
 3. Download **Fabric API `0.116.19+1.21.1`** from <https://fabricmc.net/develop/>. Drag the JAR into the Prism window and pick the `Hunger Games` instance.
-4. Drag **`hungergames-1.4.17.jar`** into Prism and pick the same instance.
+4. Drag **`hungergames-1.4.18.jar`** into Prism and pick the same instance.
 5. Check that both mods are enabled. In **Settings → Java**, select **Java 21**.
 6. Launch, open a world, grab the Horn and right-click to start.
 7. Give large arenas 4 GB or more RAM. First build of a new area can pause while chunks generate.
@@ -33,7 +33,7 @@ A singleplayer **Hunger Games** mod for **Minecraft Java 1.21.1** on **Fabric**.
 
 1. Install **Java 21** and **Minecraft 1.21.1** (run it once).
 2. Install **Fabric Loader** for 1.21.1: <https://fabricmc.net/use/installer/>.
-3. Download **Fabric API `0.116.19+1.21.1`** from <https://fabricmc.net/develop/> and **`hungergames-1.4.17.jar`** from [Releases](https://github.com/highsobriety/minecraft-singleplayer-hunger-games/releases/latest).
+3. Download **Fabric API `0.116.19+1.21.1`** from <https://fabricmc.net/develop/> and **`hungergames-1.4.18.jar`** from [Releases](https://github.com/highsobriety/minecraft-singleplayer-hunger-games/releases/latest).
 4. Put both JARs in your `mods` folder:
    - Windows: `%appdata%\.minecraft\mods`
    - macOS: `~/Library/Application Support/minecraft/mods`
@@ -49,8 +49,8 @@ A singleplayer **Hunger Games** mod for **Minecraft Java 1.21.1** on **Fabric**.
 Windows: `gradlew.bat test build`. Needs JDK 21.
 
 Outputs:
-- `build/libs/hungergames-1.4.17.jar`
-- `build/libs/hungergames-1.4.17-sources.jar`
+- `build/libs/hungergames-1.4.18.jar`
+- `build/libs/hungergames-1.4.18-sources.jar`
 
 `./gradlew runClient` starts a dev client with the mod and Fabric API. The 66 unit tests run without a game client.
 
@@ -62,7 +62,7 @@ Right-click with the **Hunger Games Horn** to open **Game Maker Setup**. Use `-`
 | --- | --- | --- |
 | Arena size | Small: 85 base / 351 dome wide · Medium: 109 / 451 · Large: 141 / 583 | Medium |
 | Countdown | 3–60 seconds | 10 |
-| Tributes | 1–23 NPCs | 23 |
+| Tributes | 1–23 NPCs in Play, 1–24 in Spectator | 23 |
 | Loot chests | 4–24 around the Cornucopia | 12 |
 | Structures | On / Off: huts, towers, ruins, camps, shrines, giant trees, rare volcano, rare ghost town, edge traps | On |
 | Mode | **Play** as a tribute or **Spectator** as game maker | Play |
@@ -78,7 +78,7 @@ The arena builds around the block under your feet, not the block you clicked. A 
 
 ### In Spectator Mode
 
-- You fly above the Cornucopia in spectator mode. Platform 0 stays empty.
+- You fly above the Cornucopia in spectator mode. Selecting Spectator sets tributes to **24** and an AI fills your spot; you can still lower the count.
 - Press **`G`** for the tribute list. Click a name, or use **Prev** / **Next** / **Free**. Use **`[`** and **`]`** to switch tribute quickly.
 - The HUD strip shows who you watch and how many tributes remain.
 - When one tribute is left, the Games end and you return to your previous game mode. `/hungergames stop` ends early.
@@ -100,7 +100,7 @@ The arena builds around the block under your feet, not the block you clicked. A 
   - **Amphitheater** — three stepped stone seating tiers, four gates and weathered pillars.
   - **Crystal geode** — open amethyst shell, four entrances and eight crystal spires.
   - **Mushroom grove** — mossy ring with eight giant glowing mushrooms.
-- **Starting platforms:** one per tribute plus one for you, on an even ring around the center, with at least 5.5 blocks between platforms.
+- **Starting platforms:** one per tribute plus one for you in Play mode; one per tribute in Spectator mode. They sit on an even ring around the center, with at least 5.5 blocks between platforms.
 - **Cornucopia:** a large curved horn. 50% of the time it is hollow, with a 3×3 entrance and 4 extra inner chests; the other half has no entrance.
 - **Outer structures:** up to 28 sites in the natural ring, placed by compass sector: wooden huts, stone watchtowers, mossy ruins, giant trees, camps, quartz shrines, a rare **small volcano** with enclosed lava, and a rare **ruined ghost town**. Sites need gentle dry land, get filled foundations and often hold loot chests.
 - **Traps:** a few small traps near the dome edge (TNT, lava or water pits).
@@ -160,7 +160,7 @@ NPC tributes look like players, wear skins, carry gear and fight with melee, bow
 
 The mod was built with `./gradlew test build` and checked on a dedicated Fabric 1.21.1 server with a protocol client. Earlier server checks confirmed arena building, 23 tribute spawns, the countdown, looting, equipping, melee and bow attacks, eliminations, victory/defeat, spectator mode and center styles. The 66 unit tests cover the config, arena geometry and styles, dome, structures, loot tables, weapons, endgame rules, AI rules, water swim constants and movement helpers.
 
-After the 1.4.17 optimization pass, all 66 unit tests pass and the JAR plus sources JAR build. The water behavior, AI fights, spectator UI, arena look, animations and sounds were **not** viewed in a real Minecraft client in this headless environment.
+After the 1.4.18 spectator tribute change, all 66 unit tests pass and the JAR plus sources JAR build. The water behavior, AI fights, spectator UI, 24-tribute spawns, arena look, animations and sounds were **not** viewed in a real Minecraft client in this headless environment.
 
 **Known limits:**
 - Minecraft **1.21.1**, **Overworld only**.
@@ -169,7 +169,7 @@ After the 1.4.17 optimization pass, all 66 unit tests pass and the JAR plus sour
 - Natural terrain can fail some structure placements; steep or wet sites are skipped.
 - The arena and dome stay after a match.
 - Temporary alliances, territory claims, patrols, flee states and duel breaks are not saved across reloads.
-- Setup values reset to defaults after restarting the game. 23 is the tribute maximum (23 names and skins).
+- Setup values reset to defaults after restarting the game. Play mode holds up to 23 NPCs plus you; Spectator mode holds up to 24 NPCs (24 names and skins).
 - The smart brain uses vanilla pathfinding and simple block checks; unusual terrain can still block a path.
 - Death cannon sound uses the vanilla explosion sound. Chat lines are in English.
 - The log line `No data fixer registered for hungergames:tribute` is harmless.
@@ -180,7 +180,7 @@ After the 1.4.17 optimization pass, all 66 unit tests pass and the JAR plus sour
 - **AI package (`dev.hungergames.ai`):** `SmartTributeBrain` is the default (`hungergames:smart`); `SimpleTributeBrain` is the basic brain (`hungergames:basic`). Shared systems: `TributeRoam` (waypoints, lake and water routing), `TributeActions`, `TributeLootPolicy`, `TributeBow`, `TributeHealing`, `TributeStealth`, `TrapSensor`, `TributeAlliances`, `TributeDuels`, `TributeFlees`, `TributeTerritories`, `TributeChatter` and `TributeContext`.
 - **Hooks:** `TributeHooks.register(Listener)` gives `onGamesStarted`, `onCountdownSecond`, `onHuntingStarted`, `onStateChanged`, `onTributeLooted`, `onTributeAttack`, `onTributeDied` and `onGamesEnded`. `TributeHooks.registerTargetFilter` can veto targets for teams, safe zones or spawn protection.
 - **Other packages:** `arena` builds the base, styles, dome, structures and wildlife; `game` runs the match, saved data, settings, flares, feedback and victory show; `entity` has `TributeEntity`, `ModEntities` and `ThrowingKnifeEntity`; `item` has the Horn, knife, weapons and items; `loot` handles weighted rolls; `net` handles setup and animation packets; `src/client` has the renderer, animations, setup screen and mixins.
-- **Skins:** replace `src/main/resources/assets/hungergames/textures/entity/tribute/tribute_01.png` … `tribute_23.png`; names and colors are in `GamesConfig`.
+- **Skins:** replace `src/main/resources/assets/hungergames/textures/entity/tribute/tribute_01.png` … `tribute_24.png`; names and colors are in `GamesConfig`.
 
 ```java
 TributeHooks.registerTargetFilter((attacker, candidate) -> !TeamManager.sameTeam(attacker, candidate));

@@ -23,7 +23,7 @@ import net.minecraft.world.item.UseAnim;
 
 /**
  * Renders a tribute with the vanilla player model so it looks like another player.
- * Each tribute selects one of 23 generated skins; armor and name tags are rendered by vanilla layers.
+ * Each tribute selects one of 24 generated skins; armor and name tags are rendered by vanilla layers.
  */
 public class TributeRenderer extends LivingEntityRenderer<TributeEntity, PlayerModel<TributeEntity>> {
 	private static final ResourceLocation[] TEXTURES = createTextures();
@@ -40,7 +40,7 @@ public class TributeRenderer extends LivingEntityRenderer<TributeEntity, PlayerM
 	}
 
 	private static ResourceLocation[] createTextures() {
-		ResourceLocation[] textures = new ResourceLocation[GamesConfig.GAME_TRIBUTE_COUNT];
+		ResourceLocation[] textures = new ResourceLocation[GamesConfig.TRIBUTE_SKIN_COUNT];
 		for (int skin = 0; skin < textures.length; skin++) {
 			textures[skin] = ResourceLocation.fromNamespaceAndPath(HungerGamesMod.MOD_ID,
 					"textures/entity/tribute/tribute_" + String.format("%02d", skin + 1) + ".png");

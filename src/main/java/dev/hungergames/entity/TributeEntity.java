@@ -139,7 +139,7 @@ public class TributeEntity extends PathfinderMob {
 	/**
 	 * Configures this tribute after spawning.
 	 *
-	 * @param skinIndex 0..22 selects the skin texture, name and color from the config
+	 * @param skinIndex 1..24 selects the skin texture, name and color from the config
 	 * @param home      exact stand position on the starting platform
 	 * @param homeYaw   yaw facing the Cornucopia
 	 */
@@ -150,7 +150,7 @@ public class TributeEntity extends PathfinderMob {
 	/**
 	 * Configures this tribute after spawning with a name preset.
 	 *
-	 * @param skinIndex        0..22 selects the skin texture and name color
+	 * @param skinIndex        1..24 selects the skin texture and name color
 	 * @param hungerGamesNames true to use the 74th Hunger Games names, false for the default names
 	 * @param home             exact stand position on the starting platform
 	 * @param homeYaw          yaw facing the Cornucopia
@@ -256,9 +256,9 @@ public class TributeEntity extends PathfinderMob {
 		}
 	}
 
-	/** Skin index (0..22). Used by the client renderer to pick a texture unique to this tribute. */
+	/** Skin index (1..24). Used by the client renderer to pick a texture unique to this tribute. */
 	public int getSkinIndex() {
-		return Mth.clamp(this.entityData.get(DATA_SKIN_INDEX), 0, GamesConfig.GAME_TRIBUTE_COUNT);
+		return Mth.clamp(this.entityData.get(DATA_SKIN_INDEX), 0, GamesConfig.TRIBUTE_SKIN_COUNT);
 	}
 
 	/** Starts the short throwing-hand animation. Synced to clients. */

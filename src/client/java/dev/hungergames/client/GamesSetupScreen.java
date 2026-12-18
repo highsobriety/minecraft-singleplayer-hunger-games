@@ -131,11 +131,12 @@ public final class GamesSetupScreen extends Screen {
 		addArrowButton(1, true, () ->
 				countdown = Math.min(MatchSettings.MAX_COUNTDOWN_SECONDS, countdown + STEP_COUNTDOWN));
 
-		// Row 2: NPC tribute count.
+		// Row 2: NPC tribute count. Spectator mode allows 24 because an AI takes the player's spot.
 		addArrowButton(2, false, () ->
 				tributes = Math.max(MatchSettings.MIN_TRIBUTE_COUNT, tributes - STEP_TRIBUTES));
 		addArrowButton(2, true, () ->
-				tributes = Math.min(MatchSettings.MAX_TRIBUTE_COUNT, tributes + STEP_TRIBUTES));
+				tributes = Math.min(spectator ? MatchSettings.MAX_SPECTATOR_TRIBUTE_COUNT
+						: MatchSettings.MAX_TRIBUTE_COUNT, tributes + STEP_TRIBUTES));
 
 		// Row 3: loot chests around the Cornucopia.
 		addArrowButton(3, false, () ->
@@ -148,8 +149,14 @@ public final class GamesSetupScreen extends Screen {
 		addArrowButton(4, true, () -> structures = true);
 
 		// Row 5: play as a tribute or watch as a spectator (game maker).
-		addArrowButton(5, false, () -> spectator = false);
-		addArrowButton(5, true, () -> spectator = true);
+		addArrowButton(5, false, () -> {
+			spectator = false;
+			tributes = Math.min(tributes, MatchSettings.MAX_TRIBUTE_COUNT);
+		});
+		addArrowButton(5, true, () -> {
+			spectator = true;
+			tributes = MatchSettings.MAX_SPECTATOR_TRIBUTE_COUNT;
+		});
 
 		// Row 6: default tribute names or 74th Hunger Games tribute names.
 		addArrowButton(6, false, () -> hungerGamesNames = false);

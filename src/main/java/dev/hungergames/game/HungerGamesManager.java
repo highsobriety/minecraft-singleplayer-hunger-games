@@ -133,14 +133,15 @@ public final class HungerGamesManager {
 		// 1. Build terrain, plaza, platforms and the Cornucopia. Chest positions are returned stocked.
 		List<BlockPos> chestPositions = ArenaBuilder.build(level, center, level.getRandom(), settings);
 
-		// 2. Spawn the NPC tributes on platforms 1..N. Platform 0 belongs to the player.
+		// 2. Spawn the NPC tributes. Play mode leaves platform 0 for the player; spectator mode fills it with an AI.
 		List<UUID> tributeIds = new ArrayList<>();
-		for (int platform = 1; platform < settings.platformCount(); platform++) {
+		for (int index = 0; index < settings.tributeCount(); index++) {
+			int platform = settings.spectator() ? index : index + 1;
 			Vec3 standPos = ArenaLayout.platformStandPos(settings, center, platform);
 			float yaw = ArenaLayout.platformYawTowardCenter(settings, platform);
 			TributeEntity tribute = new TributeEntity(ModEntities.TRIBUTE, level);
 			tribute.moveTo(standPos.x, standPos.y, standPos.z, yaw, 0.0F);
-			tribute.initializeTribute(platform, settings.hungerGamesNames(), standPos, yaw);
+			tribute.initializeTribute(index + 1, settings.hungerGamesNames(), standPos, yaw);
 			if (level.addFreshEntity(tribute)) {
 				tributeIds.add(tribute.getUUID());
 			}
