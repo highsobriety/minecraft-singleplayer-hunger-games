@@ -15,16 +15,15 @@ import net.minecraft.util.Mth;
 public record MatchSettings(int arenaRadius, int countdownSeconds, int tributeCount, int chestCount,
 		boolean structures, boolean spectator) {
 	/**
-	 * Horn size presets. The flat base stays at radius 50, 66 and 86, but the dome around it is
-	 * doubled to 457, 601 and 785 blocks wide. The arena bounds reach far past the flat center,
-	 * so nearly all of the arena is natural land in the outskirts around the pool, garden or
-	 * Cornucopia and its flat base.
+	 * Horn size presets. The flat bases are radius 42, 54 and 70, with domes 351, 451 and 583
+	 * blocks wide. This is one small step down from the old huge presets: each preset still
+	 * feels big, but the natural ring around the flat center is not too huge.
 	 */
-	public static final int SMALL_ARENA_RADIUS = 50;
-	public static final int MEDIUM_ARENA_RADIUS = 66;
-	public static final int LARGE_ARENA_RADIUS = 86;
+	public static final int SMALL_ARENA_RADIUS = 42;
+	public static final int MEDIUM_ARENA_RADIUS = 54;
+	public static final int LARGE_ARENA_RADIUS = 70;
 	public static final int MIN_ARENA_RADIUS = 28;
-	public static final int MAX_ARENA_RADIUS = 92;
+	public static final int MAX_ARENA_RADIUS = 78;
 	public static final int MIN_COUNTDOWN_SECONDS = 3;
 	public static final int MAX_COUNTDOWN_SECONDS = 60;
 	public static final int MIN_TRIBUTE_COUNT = 1;

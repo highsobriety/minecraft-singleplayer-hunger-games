@@ -40,23 +40,24 @@ class ArenaDomeTest {
 		MatchSettings small = new MatchSettings(MatchSettings.SMALL_ARENA_RADIUS, 10, 23, 12);
 		MatchSettings medium = new MatchSettings(MatchSettings.MEDIUM_ARENA_RADIUS, 10, 23, 12);
 		MatchSettings large = new MatchSettings(MatchSettings.LARGE_ARENA_RADIUS, 10, 23, 12);
-		assertEquals(50, MatchSettings.SMALL_ARENA_RADIUS, "small flat base stays the same size");
-		assertEquals(101, small.diameter(), "small flat base diameter stays the same");
-		assertEquals(457, small.domeDiameter(), "small dome is about twice the old size");
-		assertEquals(66, MatchSettings.MEDIUM_ARENA_RADIUS, "medium flat base stays the same size");
-		assertEquals(133, medium.diameter(), "medium flat base diameter stays the same");
-		assertEquals(601, medium.domeDiameter(), "medium dome is about twice the old size");
+		assertEquals(42, MatchSettings.SMALL_ARENA_RADIUS, "small flat base is a step smaller");
+		assertEquals(85, small.diameter(), "small flat base diameter matches radius 42");
+		assertEquals(351, small.domeDiameter(), "small dome is slightly smaller but still wide");
+		assertEquals(54, MatchSettings.MEDIUM_ARENA_RADIUS, "medium flat base is a step smaller");
+		assertEquals(109, medium.diameter(), "medium flat base diameter matches radius 54");
+		assertEquals(451, medium.domeDiameter(), "medium dome is slightly smaller but still wide");
 		assertTrue(medium.domeDiameter() > small.domeDiameter());
 		assertTrue(large.domeDiameter() > medium.domeDiameter());
-		assertEquals(86, MatchSettings.LARGE_ARENA_RADIUS, "large flat base stays the same size");
-		assertEquals(173, large.diameter(), "large flat base diameter stays the same");
-		assertEquals(785, large.domeDiameter(), "large dome is about twice the old size");
-		assertTrue(large.domeDiameter() >= 760, "large dome should cover a lot of land: " + large.domeDiameter());
-		// The flat base stays the same while the dome doubles its old width (229, 301, 393).
-		assertTrue(small.domeDiameter() >= 229 * 2 - 2 && small.domeDiameter() <= 229 * 3);
-		assertTrue(medium.domeDiameter() >= 301 * 2 - 2 && medium.domeDiameter() <= 301 * 3);
-		assertTrue(large.domeDiameter() >= 393 * 2 - 2 && large.domeDiameter() <= 393 * 3);
-		// The flat base must be a very small part of the doubled arena, so most is natural land.
+		assertEquals(70, MatchSettings.LARGE_ARENA_RADIUS, "large flat base is a step smaller");
+		assertEquals(141, large.diameter(), "large flat base diameter matches radius 70");
+		assertEquals(583, large.domeDiameter(), "large dome is slightly smaller but still wide");
+		assertTrue(large.domeDiameter() >= 540, "large dome should still cover a lot of land: " + large.domeDiameter());
+		// The presets shrink by one small step from the old huge sizes (50/66/86 and 457/601/785).
+		assertTrue(small.arenaRadius() < 50 && medium.arenaRadius() < 66 && large.arenaRadius() < 86);
+		assertTrue(small.domeDiameter() < 457 && medium.domeDiameter() < 601 && large.domeDiameter() < 785);
+		assertTrue(small.domeDiameter() >= 320 && medium.domeDiameter() >= 420
+				&& large.domeDiameter() >= 550, "the resized presets must still feel big");
+		// The flat base must be a small part of the arena, so most is natural land.
 		for (MatchSettings preset : new MatchSettings[]{small, medium, large}) {
 			assertTrue(preset.domeRadius() > preset.arenaRadius() * 4.0D,
 					"the dome must extend far beyond the flat base for preset " + preset.arenaRadius());

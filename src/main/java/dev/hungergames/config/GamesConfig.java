@@ -65,11 +65,11 @@ public final class GamesConfig {
 	/** Minimum distance between platform centers (blocks). Small arenas keep this spacing. */
 	public static final double MIN_PLATFORM_SPACING = 5.5;
 	/**
-	 * Dome radius at the default arena size; smaller and larger presets scale it. The dome is
-	 * about twice as wide as the previous release (2x the old dome diameter), so almost all of
-	 * the arena is natural land in the outskirts around the unchanged flat base.
+	 * Dome radius at the default arena size; smaller and larger presets scale it. It is a little
+	 * smaller than the old doubled dome, so the natural ring stays wide without feeling huge,
+	 * and most of the arena is still natural land around the flat base.
 	 */
-	public static final double DOME_RADIUS = 164.0;
+	public static final double DOME_RADIUS = 150.0;
 	/** Natural land kept between the flat base area and the dome at every preset. */
 	public static final double MIN_NATURAL_RING = 14.0;
 	/** Distance (blocks) tributes stay inside the dome shell when they roam the natural land. */

@@ -1,5 +1,6 @@
 package dev.hungergames.arena;
 
+import dev.hungergames.TestSupport;
 import dev.hungergames.ai.SmartTributeBrain;
 import dev.hungergames.ai.TributeActions;
 import dev.hungergames.ai.TributeContext;
@@ -10,6 +11,7 @@ import dev.hungergames.game.MatchSettings;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.util.RandomSource;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -21,13 +23,18 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Checks that the AI roam bounds and natural-land additions cover the whole big arena. */
 class ArenaSpreadTest {
+	@BeforeAll
+	static void bootstrap() {
+		TestSupport.ensureBootstrapped();
+	}
+
 	@Test
 	void roamRadiusReachesTheNaturalOutskirts() {
 		MatchSettings small = new MatchSettings(MatchSettings.SMALL_ARENA_RADIUS, 10, 23, 12);
 		MatchSettings medium = new MatchSettings(MatchSettings.MEDIUM_ARENA_RADIUS, 10, 23, 12);
 		MatchSettings large = new MatchSettings(MatchSettings.LARGE_ARENA_RADIUS, 10, 23, 12);
 		for (MatchSettings settings : new MatchSettings[]{small, medium, large}) {
-			assertTrue(settings.roamRadius() > settings.arenaRadius() * 4,
+			assertTrue(settings.roamRadius() > settings.arenaRadius() * 3.5D,
 					"tributes must be able to roam far outside the flat base, radius "
 							+ settings.arenaRadius() + " roam " + settings.roamRadius());
 			assertTrue(settings.roamRadius() < settings.domeRadius(),
