@@ -1,0 +1,49 @@
+name: Build and Release
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Build and test
+        run: |
+          chmod +x gradlew
+          ./gradlew test build --no-daemon
+
+      - name: Upload release assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          REPO="${{ github.repository }}"
+          VERSION="$(grep '^mod_version=' gradle.properties | cut -d= -f2 | tr -d '\r')"
+          if [ "${{ github.event_name }}" = "release" ]; then
+            TAG="${{ github.event.release.tag_name }}"
+          else
+            TAG="$(gh release list --repo "$REPO" --limit 50 --json tagName,isDraft --jq '.[] | select(.isDraft == true) | .tagName' | head -n1)"
+            if [ -z "$TAG" ]; then
+              TAG="v$VERSION"
+            fi
+          fi
+          RELEASE_ID="$(gh api "repos/$REPO/releases" --paginate --jq ".[] | select(.tag_name == \"$TAG\") | .id" | head -n1)"
+          if [ -z "$RELEASE_ID" ]; then
+            RELEASE_ID="$(gh api "repos/$REPO/releases" -f tag_name="$TAG" -f name="Minecraft Singleplayer Hunger Games $TAG" -F draft=true --jq .id)"
+          fi
+          gh api "repos/$REPO/releases/$RELEASE_ID/assets?name=hungergames-${VERSION}.jar" -H "Content-Type: application/java-archive" --data-binary "@build/libs/hungergames-${VERSION}.jar" >/dev/null
+          gh api "repos/$REPO/releases/$RELEASE_ID/assets?name=hungergames-${VERSION}-sources.jar" -H "Content-Type: application/java-archive" --data-binary "@build/libs/hungergames-${VERSION}-sources.jar" >/dev/null
+          gh api -X PATCH "repos/$REPO/releases/$RELEASE_ID" -F draft=false >/dev/null
