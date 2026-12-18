@@ -438,10 +438,14 @@ public final class GamesConfig {
 	public static final double CHAT_LINE_CHANCE = 0.35;
 	/** Chance that a dying tribute says a last line. */
 	public static final double CHAT_DEATH_CHANCE = 0.75;
-	/** Volume of the cannon sound played when a tribute dies. */
-	public static final float CANON_SOUND_VOLUME = 4.0F;
+	/** Volume of the death cannon. Above 1 it widens the audible range of the sky boom. */
+	public static final float CANON_SOUND_VOLUME = 5.0F;
 	/** Pitch of the cannon sound played when a tribute dies. */
 	public static final float CANON_SOUND_PITCH = 0.75F;
+	/** Horizontal blocks toward the death where the sky cannon is placed for each player. */
+	public static final double CANON_SKY_HORIZONTAL_DISTANCE = 22.0D;
+	/** Blocks above each player's eyes where the sky cannon is placed. */
+	public static final double CANON_SKY_HEIGHT = 28.0D;
 	/** Base movement speed of a tribute. Normal mob speed; path multipliers set the real pace. */
 	public static final double TRIBUTE_MOVEMENT_SPEED = 0.25;
 	/**
